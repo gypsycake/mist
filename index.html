@@ -130,8 +130,8 @@ function checkSound(){
   watch.getFloatTimeDomainData(wbuf);
   for(let i=0;i<wbuf.length;i++)if(!Number.isFinite(wbuf[i])){rebuildSound();return}
 }
-function rebuildSound(){
-  resets++;log('sound broke (not a number), rebuilding');
+function rebuildSound(why){
+  resets++;log(why||'sound broke (not a number), rebuilding');
   const old=ac;ac=null;root=null;master=null;air=null;watch=null;nb=null;
   sounds.clear();used.clear();ghosts.length=0;
   for(const t of touches.values()){t.voice=null;t.want=true}
@@ -438,6 +438,13 @@ let dbgEl=null;
 if(DBG){dbgEl=document.createElement('div');dbgEl.style.cssText='position:fixed;top:0;left:0;padding:10px 12px;color:#9fb0d0;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none;z-index:9';document.body.appendChild(dbgEl)}
 addEventListener('resize',()=>log('resize '+innerWidth+'x'+innerHeight));
 document.addEventListener('fullscreenchange',()=>log('full screen '+(document.fullscreenElement?'on':'off')));
+// Some phones cut the page off from the speaker when switching to or from full screen, while the
+// sound engine carries on as if nothing happened. So once the switch has settled, the sound engine
+// is restarted to reconnect to the speaker.
+let fsT=null;
+for(const k of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(k,()=>{
+  if(!ac)return;clearTimeout(fsT);fsT=setTimeout(()=>rebuildSound('restarting sound after full-screen switch'),350);
+});
 document.addEventListener('visibilitychange',()=>log(document.hidden?'page hidden':'page visible'));
 function dbgShow(){
   if(!DBG)return;

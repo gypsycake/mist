@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mist sound test</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#06070c;color:#dfe6f7;font:16px/1.5 system-ui,-apple-system,sans-serif}
+main{max-width:560px;margin:0 auto;padding:24px 16px 48px}
+h1{font-weight:400;font-size:28px;line-height:1.1;margin:0 0 8px}
+p{margin:0 0 16px;color:#aab4cc}
+ol{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+li{background:#11141f;border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;align-items:center}
+.n{grid-row:span 2;font-size:22px;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#1c2133}
+.t{font-weight:500}
+.d{font-size:14px;color:#8f9ab3}
+.row{grid-column:2;display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid #2b3350;background:#1a1f30;color:#dfe6f7}
+button:focus-visible{outline:2px solid #9fb0d0;outline-offset:2px}
+button.play{background:#2a3a6a;border-color:#3d55a0}
+button.ok{border-color:#3e7a5a}button.bad{border-color:#8a4450}
+button[disabled]{opacity:.45}
+.st{font-size:14px;color:#9fb0d0;align-self:center}
+li.yes{box-shadow:inset 4px 0 #4fae7f}li.no{box-shadow:inset 4px 0 #d0596c}
+#sum{margin-top:20px;padding:14px;border-radius:12px;background:#11141f;font-size:15px;white-space:pre-wrap}
+small{display:block;margin-top:16px;color:#6f7a92;font-size:13px}
+</style>
+</head>
+<body>
+<main>
+<h1>Mist sound test</h1>
+<p>Turn the media volume up. Tap each Play button: it plays a steady tone for 3 seconds. Then mark whether you heard all 3 seconds or it cut out. When you're done, take a screenshot of the results at the bottom.</p>
+<ol id="tests"></ol>
+<div id="sum">Results: none yet</div>
+<small id="info"></small>
+</main>
+<script>
+{
+// Each test makes a fresh sound engine inside the tap, plays a 3 s tone through a different
+// path, then shuts the engine down. Comparing which ones cut out shows which part is the problem.
+const AC=window.AudioContext||window.webkitAudioContext;
+const LEN=3;
+function impulse(ac,sec){
+  const n=Math.floor(ac.sampleRate*sec),b=ac.createBuffer(2,n,ac.sampleRate);
+  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5)}
+  return b;
+}
+function shaper(ac,drive,ceil,over){
+  const w=ac.createWaveShaper(),c=new Float32Array(2048);
+  for(let i=0;i<2048;i++){const x=i/1023.5-1;c[i]=ceil*Math.tanh(drive*x)/Math.tanh(drive)}
+  w.curve=c;w.oversample=over;return w;
+}
+function limiter(ac){
+  const l=ac.createDynamicsCompressor();
+  l.threshold.value=-6;l.knee.value=6;l.ratio.value=12;l.attack.value=.005;l.release.value=.3;return l;
+}
+// the same output path Mist uses
+function mistChain(ac,input,out){
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=9000;lp.Q.value=.3;
+  const rev=ac.createConvolver();rev.buffer=impulse(ac,2.5);
+  const dry=ac.createGain();dry.gain.value=.5;const wet=ac.createGain();wet.gain.value=.7;
+  const drive=ac.createGain();drive.gain.value=1.3;const lim=limiter(ac),cap=shaper(ac,1.6,.85,'2x');
+  input.connect(lp);lp.connect(dry);lp.connect(rev);rev.connect(wet);dry.connect(drive);wet.connect(drive);
+  drive.connect(lim);lim.connect(cap);cap.connect(out);
+}
+// hidden audio player: sound goes into a normal <audio> element instead of straight to the speaker
+function viaPlayer(ac){
+  const dest=ac.createMediaStreamDestination(),el=new Audio();el.srcObject=dest.stream;
+  const p=el.play();p&&p.catch&&p.catch(()=>{});return {out:dest,el};
+}
+const TESTS=[
+  {t:'Plain tone',d:'Default settings, straight to the speaker',opts:{},build:(ac,src)=>src.connect(ac.destination)},
+  {t:'Big audio buffer',d:'The "playback" buffer setting Mist uses',opts:{latencyHint:'playback'},build:(ac,src)=>src.connect(ac.destination)},
+  {t:'Reverb',d:'Through the echo effect',opts:{},build:(ac,src)=>{const r=ac.createConvolver();r.buffer=impulse(ac,2.5);const g=ac.createGain();g.gain.value=.8;src.connect(r);r.connect(g);g.connect(ac.destination);src.connect(ac.destination)}},
+  {t:'Limiter',d:'Through the volume limiter',opts:{},build:(ac,src)=>{const l=limiter(ac);src.connect(l);l.connect(ac.destination)}},
+  {t:'Overtone distortion',d:'Through the soft distortion used on the low drone',opts:{},build:(ac,src)=>{const w=shaper(ac,2.2,1,'2x');src.connect(w);w.connect(ac.destination)}},
+  {t:'Volume ceiling',d:'Through the hard ceiling at the very end',opts:{},build:(ac,src)=>{const w=shaper(ac,1.6,.85,'4x');src.connect(w);w.connect(ac.destination)}},
+  {t:'Full Mist setup',d:'Big buffer, reverb, limiter and ceiling together',opts:{latencyHint:'playback'},build:(ac,src)=>mistChain(ac,src,ac.destination)},
+  {t:'Hidden audio player',d:'Plain tone, played through a normal audio player',opts:{},player:true,build:(ac,src,o)=>src.connect(o.out)},
+  {t:'Hidden player + full Mist',d:'The full Mist setup, played through an audio player',opts:{},player:true,build:(ac,src,o)=>mistChain(ac,src,o.out)}
+];
+const res=TESTS.map(()=>null);
+const ol=document.getElementById('tests');
+ol.innerHTML=TESTS.map((x,i)=>`<li id="L${i}"><span class="n">${i+1}</span><span class="t"></span><span class="d"></span>
+<div class="row"><button class="play" id="P${i}">Play</button><button class="ok" id="Y${i}" disabled>Heard all 3 s</button><button class="bad" id="N${i}" disabled>Cut out</button><span class="st" id="S${i}"></span></div></li>`).join('');
+TESTS.forEach((x,i)=>{const li=document.getElementById('L'+i);li.querySelector('.t').textContent=x.t;li.querySelector('.d').textContent=x.d});
+let busy=false;
+function play(i){
+  if(busy)return;const x=TESTS[i],st=document.getElementById('S'+i);
+  if(!AC){st.textContent='no sound support';return}
+  busy=true;document.querySelectorAll('.play').forEach(b=>b.disabled=true);
+  let ac;try{ac=new AC(x.opts)}catch(e){try{ac=new AC()}catch(e2){st.textContent='could not start';busy=false;document.querySelectorAll('.play').forEach(b=>b.disabled=false);return}}
+  const r=ac.resume&&ac.resume();r&&r.catch&&r.catch(()=>{});
+  const t=ac.currentTime+.05;
+  // steady two-note tone with soft edges
+  const g=ac.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.22,t+.08);
+  g.gain.setValueAtTime(.22,t+LEN-.15);g.gain.linearRampToValueAtTime(0,t+LEN);
+  for(const [f,a] of [[440,1],[660,.45],[880,.2]]){const o=ac.createOscillator(),og=ac.createGain();o.frequency.value=f;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+LEN+.05)}
+  let o=null;if(x.player){try{o=viaPlayer(ac)}catch(e){st.textContent='audio player not supported';}}
+  try{x.build(ac,g,o)}catch(e){st.textContent='error: '+(e&&e.message||e)}
+  st.textContent='playing… ('+ac.sampleRate+' Hz)';
+  setTimeout(()=>{
+    st.textContent='done – did it play all 3 s?';
+    try{o&&o.el&&o.el.pause();ac.close()}catch(_){}
+    document.getElementById('Y'+i).disabled=false;document.getElementById('N'+i).disabled=false;
+    busy=false;document.querySelectorAll('.play').forEach(b=>b.disabled=false);
+  },(LEN+.4)*1000);
+}
+function mark(i,ok){
+  res[i]=ok;const li=document.getElementById('L'+i);li.classList.toggle('yes',ok);li.classList.toggle('no',!ok);
+  document.getElementById('S'+i).textContent=ok?'heard all 3 s':'cut out';
+  document.getElementById('sum').textContent='Results:\n'+TESTS.map((x,j)=>`${j+1}. ${x.t}: ${res[j]===null?'–':res[j]?'OK':'CUT OUT'}`).join('\n');
+}
+TESTS.forEach((x,i)=>{
+  document.getElementById('P'+i).addEventListener('click',()=>play(i));
+  document.getElementById('Y'+i).addEventListener('click',()=>mark(i,true));
+  document.getElementById('N'+i).addEventListener('click',()=>mark(i,false));
+});
+document.getElementById('info').textContent=navigator.userAgent;
+}
+</script>
+</body>
+</html>

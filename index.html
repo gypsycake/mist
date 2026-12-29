@@ -360,14 +360,27 @@ function move(e){
 // full screen: browsers only allow it right after a tap is lifted, so try on every lift
 // while not already full screen (refusals, e.g. on iPhone, are ignored). Also resume audio here,
 // since some phones only unlock sound on a finger lift.
+// Sound first: phones only let sound start or resume straight after a touch, and a full-screen
+// request can use up that permission, so sound is always woken before full screen is tried.
+// If the browser refuses full screen once, it isn't asked again (so it can't keep blocking sound).
+let fsRefused=false,unlocked=false;
+function unlockAudio(){
+  if(!ac)return;
+  if(ac.state!=='running'&&ac.resume){try{const p=ac.resume();p&&p.catch&&p.catch(()=>{})}catch(_){}}
+  // play one silent sample inside the touch: some phones only fully open the sound output this way
+  if(!unlocked){try{const b=ac.createBuffer(1,1,ac.sampleRate),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0);unlocked=true}catch(_){}}
+}
 function goFull(){
   const d=document,el=d.documentElement;
-  if(d.fullscreenElement||d.webkitFullscreenElement)return;
-  try{const p=(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{})}catch(_){}
+  if(fsRefused||d.fullscreenElement||d.webkitFullscreenElement)return;
+  const f=el.requestFullscreen||el.webkitRequestFullscreen;if(!f){fsRefused=true;return}
+  try{const p=f.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{fsRefused=true})}catch(_){fsRefused=true}
 }
+// extra wake-up points: these touch events count as permission on Android even when others don't
+for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
 function up(e){
-  goFull();
-  ac&&ac.resume&&ac.resume();const t=touches.get(e.pointerId);
+  unlockAudio();goFull();
+  const t=touches.get(e.pointerId);
   if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
     const str=tapStrength(t),n=peekNote();strike(n,str);
     ripples.push({x:t.sx,y:t.sy,ci:n.ci,age:0,str,life:1.9+1.6*str});
@@ -386,7 +399,7 @@ cv.addEventListener('pointermove',move);
 cv.addEventListener('pointerup',up);
 cv.addEventListener('pointercancel',up);
 addEventListener('contextmenu',e=>e.preventDefault());
-document.addEventListener('visibilitychange',()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}else unlockAudio()});
 
 let last=performance.now();
 function frame(now){

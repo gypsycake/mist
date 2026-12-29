@@ -6,7 +6,6 @@ A calm touch-and-sound toy for phones. The screen is black; touch it and soft mi
 
 - **Mist:** https://gypsycake.github.io/mist/
 - **Guided introduction:** https://gypsycake.github.io/mist/mist_introduction.html
-- **Mist with words:** https://gypsycake.github.io/mist/mistwords.html
 
 Best on a phone, in Chrome or Safari, with the sound up (or headphones).
 
@@ -26,6 +25,5 @@ Best on a phone, in Chrome or Safari, with the sound up (or headphones).
 
 - `index.html` – Mist
 - `mist_introduction.html` – step-by-step introduction
-- `mistwords.html` – Mist with occasional words that emerge from the mist
 
 Each page is a single self-contained HTML file with no external dependencies.

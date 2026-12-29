@@ -399,7 +399,14 @@ cv.addEventListener('pointermove',move);
 cv.addEventListener('pointerup',up);
 cv.addEventListener('pointercancel',up);
 addEventListener('contextmenu',e=>e.preventDefault());
-document.addEventListener('visibilitychange',()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}else unlockAudio()});
+// Pause only if the page stays hidden for over a second: some phones report the page as hidden
+// for a moment while switching to full screen, and that must not stop the sound.
+let hideTimer=null;
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(hideTimer);
+  if(document.hidden)hideTimer=setTimeout(()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}},1000);
+  else unlockAudio();
+});
 
 let last=performance.now();
 function frame(now){

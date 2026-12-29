@@ -261,12 +261,14 @@ function takeVoice(){
 function strike(v,str){
   if(!v||!ac)return;
   str=Number.isFinite(str)?Math.min(1,Math.max(0,str)):.5;
-  const t=ac.currentTime,f=v.root?220:v.f,amp=(v.root?.16:.11)*Math.pow(10,-38*(1-str)/20);
+  // Bells are pitched and voiced to carry on small phone speakers: the first finger's bell is A4 (440 Hz),
+  // with brighter overtones. Soft taps (bottom left) are 24 dB down: clearly quieter but still audible.
+  const t=ac.currentTime,f=v.root?440:v.f,amp=(v.root?.2:.16)*Math.pow(10,-24*(1-str)/20);
   const g=ac.createGain();g.connect(master);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);
   g.gain.exponentialRampToValueAtTime(.0005,t+1.4);
   const os=[];
-  [[1,1],[2,.25],[2.76,.08],[v.root?.5:4,.06]].forEach(([m,a])=>{
+  [[1,1],[2,.35],[3,.15],[4.2,.08],[v.root?.5:5.4,.06]].forEach(([m,a])=>{
     const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
     og.gain.setValueAtTime(a,t);og.gain.exponentialRampToValueAtTime(a*.01,t+(m>1.5?.5:1.4));
     o.connect(og);og.connect(g);o.start(t);o.stop(t+1.5);os.push(o);

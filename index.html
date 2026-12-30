@@ -210,6 +210,9 @@ let flute=null,wind=null,brass=null,brassIdle=0;
 const MIC_SING_RMS=.012,MIC_SING_CONF=.82,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
 // brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
 const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
+const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phone
+// each brass note's glow colour (top, right, bottom, left edge): soft gold, blush, peach, lavender
+const BRASS_COL=[[255,214,150],[255,172,200],[255,186,160],[192,168,255]];
 function senseAudio(){if(micStream)attachMic()} // re-attach after the sound engine is (re)built
 function startMic(){
   if(micAsked)return;micAsked=true;
@@ -299,7 +302,8 @@ function micTick(now,dt){
   // wind
   if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,blowEnv*.12,.12,ct);setP(wind.bp.frequency,500+900*blowEnv,.2,ct)}
   // brass from tilt: one note per direction, blended on the diagonals
-  const ws=[Math.max(0,-tiltY),Math.max(0,tiltX),Math.max(0,tiltY),Math.max(0,-tiltX)];
+  const ws=[Math.max(0,-brY),Math.max(0,brX),Math.max(0,brY),Math.max(0,-brX)];
+  for(let i=0;i<4;i++)brassW[i]+=(ws[i]-brassW[i])*Math.min(1,dt*4); // smoothed, for the glow
   const any=Math.max(...ws);
   if(any>.05){brassOn();brassIdle=now}
   if(brass){
@@ -311,7 +315,7 @@ const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
 // ---- tilt: measured from how you hold the phone (the neutral pose slowly follows your grip) ----
 const TILT_RANGE=12,ROLL=.11;
-let tiltX=0,tiltY=0,nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
+let tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
 function onTilt(e){
   if(e.beta==null||e.gamma==null)return;tiltEvents++;
   if(nB===null){nB=e.beta;nG=e.gamma}
@@ -320,6 +324,10 @@ function onTilt(e){
   const gx=n((e.gamma-nG)*r),gy=n((e.beta-nB)*r);
   const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*r;
   tiltX=gx*Math.cos(ang)+gy*Math.sin(ang);tiltY=-gx*Math.sin(ang)+gy*Math.cos(ang);
+  // brass: a wider dead zone, so the phone can be held loosely without sounding
+  const nb2=x=>{const d=Math.abs(x)/r;return Math.sign(x)*Math.min(1,Math.max(0,(d-BRASS_FROM)/(BRASS_FULL-BRASS_FROM)))};
+  const bx=nb2((e.gamma-nG)*r),by=nb2((e.beta-nB)*r);
+  brX=bx*Math.cos(ang)+by*Math.sin(ang);brY=-bx*Math.sin(ang)+by*Math.cos(ang);
 }
 function startTilt(){
   if(tiltAsked)return;tiltAsked=true;
@@ -716,7 +724,7 @@ function dbgShow(){
     `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
     `mic: ${micState}  level ${(mLevel*100).toFixed(1)}%  pitch ${mPitch?mPitch.toFixed(0)+' Hz':'-'} (${(mConf*100).toFixed(0)}%)\n`+
     `blow: ${(blowEnv*100).toFixed(0)}%  sung: ${singNote!=null?noteName(singNote):'-'}  key shift: ${keyCents/100}\n`+
-    `tilt: ${tiltState} (${tiltEvents} readings)  x ${(tiltX*100).toFixed(0)}%  y ${(tiltY*100).toFixed(0)}%\n`+
+    `tilt: ${tiltState} (${tiltEvents} readings)  x ${(tiltX*100).toFixed(0)}%  y ${(tiltY*100).toFixed(0)}%  brass ${brassW.map(w=>Math.round(w*100)).join('/')}\n`+
     `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
 }
 let last=performance.now();
@@ -777,6 +785,22 @@ function frame(now){
     p.x+=p.vx;p.y+=p.vy;p.vx*=.96;p.vy*=.96;
     cx.globalAlpha=p.a*k*(.6+Math.random()*.4);
     const s=p.r*2*(1+(1-k));cx.drawImage(sprs[p.ci],p.x-s/2,p.y-s/2,s,s);
+  }
+  // blowing: fresh mist rises from the bottom edge and is carried up by the breath
+  if(blowEnv>.05){const n=Math.min(6,Math.round(blowEnv*6*dt*60));
+    for(let i=0;i<n;i++){puff(rnd(0,W),H+rnd(0,20),0,0,0);const p=cloud[cloud.length-1];p.vy=-rnd(1.5,3.5)*blowEnv-.5;p.vx=rnd(-.6,.6);p.a*=.8}}
+  // brass glow: a soft coloured light from the edge whose note is playing, throbbing gently;
+  // it reaches further in and glows stronger the louder that note is
+  if(brass||brassW.some(w=>w>.01)){
+    const th=.75+.25*Math.sin(now/1000*2*Math.PI*1.2);
+    for(let i=0;i<4;i++){const w=brassW[i];if(w<.01)continue;
+      const c=BRASS_COL[i].join(','),reach=(i%2?W:H)*(.06+.3*w),al=(.05+.17*w)*th;
+      let g;if(i===0)g=cx.createLinearGradient(0,0,0,reach);else if(i===2)g=cx.createLinearGradient(0,H,0,H-reach);
+      else if(i===1)g=cx.createLinearGradient(W,0,W-reach,0);else g=cx.createLinearGradient(0,0,reach,0);
+      g.addColorStop(0,`rgba(${c},${al})`);g.addColorStop(1,`rgba(${c},0)`);
+      cx.globalAlpha=1;cx.fillStyle=g;
+      if(i===0)cx.fillRect(0,0,W,reach);else if(i===2)cx.fillRect(0,H-reach,W,reach);else if(i===1)cx.fillRect(W-reach,0,reach,H);else cx.fillRect(0,0,reach,H);
+    }
   }
   // ripples: two soft rings of faint light spreading over the black; they nudge cloud outward
   rframe++;

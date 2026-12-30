@@ -120,7 +120,7 @@ const VIB_CENTS=30,HOLD_SPOT=[.04,.09],WOB_PX=.012;
 const BR_LO=1.1,BR_HI=14,CEIL=.85;
 // Anti-crackle: bigger audio buffer, root kept out of hard clipping, one LFO per voice,
 // parameter updates only when they change by >1%, at most MAX_EXTRA extra finger voices.
-const MAX_EXTRA=9;
+const MAX_EXTRA=9; // (together: the per-level limits in LEVELS below apply)
 // ---- quality levels --------------------------------------------------------------
 // A quick check runs when the page loads (a faint border shows while it runs):
 //  - sound: renders 1 s of Mist-like sound into memory as fast as the phone can, and times it
@@ -128,13 +128,13 @@ const MAX_EXTRA=9;
 // Each gets its own level: full, medium or light. While playing, if the sound falls behind twice
 // in a row the sound steps down a level; if the screen keeps stalling, the visuals step down.
 const LEVELS=[
-  {name:'light',rev:'echo',over:'none',extra:3,
+  {name:'light',rev:'echo',over:'none',extra:4,
    root:[[55,.35],[110,.7],[164.8,.25],[329.6,.08],[660,.04]],rootSpread:[[82.41,.3],[329.63,.12]],
    voice:[[1,.6],[2,.25],[3,.12]],vspread:[[1.5,.3]]},
-  {name:'medium',rev:'short',over:'none',extra:5,
+  {name:'medium',rev:'short',over:'none',extra:7,
    root:[[55,.35],[110,.5],[110,.4,4],[164.8,.25],[220.5,.12],[329.6,.07],[440,.06],[660,.035],[880,.025]],rootSpread:[[82.41,.3],[246.94,.14],[440,.08]],
    voice:[[1,.5],[1,.3,4],[2,.2],[3,.13],[4,.09]],vspread:[[.5,.3],[1.5,.22]]},
-  {name:'full',rev:'full',over:'2x',extra:9,
+  {name:'full',rev:'full',over:'2x',extra:14,
    root:[[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.06],[550,.045],[660,.035],[880,.025],[1100,.015]],
    rootSpread:[[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]],
    voice:[[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]],vspread:[[.5,.3],[1.5,.22],[2,.18]]}
@@ -362,23 +362,40 @@ function rootOff(){
   const r=root;clearTimeout(r.offT);
   r.offT=setTimeout(()=>{if(r.busy)return;r.osc.forEach(o=>{try{o.stop()}catch(_){}});r.osc=[];r.live=false},2600);
 }
-function takeVoice(){
-  if(!ac)return null;
-  if(!root.busy){root.busy=true;rootOn();return root}
-  if(used.size>=Math.min(MAX_EXTRA,LV.extra))return null;
-  let s=1;while(used.has(s))s++;used.add(s);
-  const f=TONES[(s-1)%TONES.length]*(s>TONES.length?2:1);
+// Each player has their own 5 notes, the same on every phone. Player 1 (the host): the root drone (A)
+// + E4 A4 B4 C#5. Player 2 and on: a root a fifth above the last player's root (E4, then B4, F#5, C#6 ...),
+// with the same shape on top: root, fifth, octave, +14, +17 semitones (player 2: E4 B4 E5 F#5 A5).
+// Roots past two octaves above E4 drop back an octave so they don't get shrill.
+// Slot -1 is the root drone; slot k>=0 is extra tone k (stored in `used` as s=k+1).
+function slotsOf(n){if(!(n>0))return [-1,0,1,2,3];const b=4+5*(n-1);return [b,b+1,b+2,b+3,b+4]}
+const SHAPE=[0,7,12,14,17],E4=329.63; // root, its fifth, octave, 9th, octave+4th
+function freqOf(k){
+  if(k<4)return TONES[k];
+  const n=Math.floor((k-4)/5)+1,j=(k-4)%5;
+  let up=7*(n-1);while(up>=24)up-=12;
+  return E4*2**((up+SHAPE[j])/12);
+}
+function freeSlot(n){for(const k of slotsOf(n))if(k<0?!root.busy:!used.has(k+1))return k;return null}
+// mine=false for other players' fingers: on a slower phone their notes are built one level lighter
+// (fewer tones), and they're the first to be cut if the phone falls behind (tier 3 vs 3.5 for yours)
+function takeVoice(n,mine=true){
+  if(!ac||n==null)return null;
+  const k=freeSlot(n);if(k===null)return null;
+  if(k<0){root.busy=true;rootOn();return root}
+  if(used.size>=Math.min(MAX_EXTRA+40,LV.extra))return null;
+  const s=k+1;used.add(s);
+  const f=freqOf(k),L=mine||Q===2?LV:LEVELS[Math.max(0,Q-1)];
   const g=ac.createGain();g.gain.value=0;
   const vf=lpf(f*3),vf2=lpf(f*3);
   g.connect(vf);vf.connect(vf2);vf2.connect(master);
   const nodes=[],cg=ac.createGain(),sg=ac.createGain();sg.gain.value=0;cg.connect(g);sg.connect(g);
   const vl=lfo(.15,.35,nodes);
   // fundamental cluster plus overtone series 2..8 (about 1/n falloff) for the filter to sweep
-  LV.voice.forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
+  L.voice.forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
   // spread: octave below, fifth above, octave above
-  LV.vspread.forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
+  L.vspread.forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
   const v={s,g,cg,sg,filt:vf,filt2:vf2,vib:vl,nodes,base:.12,f,fc:f};
-  v.rec={kind:'voice',tier:3,cost:COST_VOICE,t:performance.now(),voice:v};sounds.add(v.rec);
+  v.rec={kind:'voice',tier:mine?3.5:3,cost:COST_VOICE,t:performance.now(),voice:v};sounds.add(v.rec);
   return v;
 }
 // tap: soft mallet strike, quick attack and ~1 s ring, a little inharmonic shimmer
@@ -475,11 +492,13 @@ function tickSound(now,dt){
 }
 
 // which note the next new touch would get (for a tap's bell and colour, without building the note)
-function peekNote(){
-  if(!ac||!root.busy)return {root:true,f:110,ci:0};
-  let s=1;while(used.has(s))s++;
-  return {root:false,s,f:TONES[(s-1)%TONES.length]*(s>TONES.length?2:1),ci:colourOf({s})};
+// which note a player's next new touch would get (for a tap's bell and colour, without building the note)
+function peekNote(n){
+  n=n??0;let k=ac?freeSlot(n):slotsOf(n)[0];if(k===null)k=slotsOf(n)[0];
+  if(k<0)return {root:true,f:110,ci:0};
+  const s=k+1;return {root:false,s,f:freqOf(k),ci:colourOf({s})};
 }
+let myIdx=0; // this player's note set (0 = player 1); null while joining
 function newTouch(x,y){
   return {x,y,px:x,py:y,acc:0,int:0,ext:0,vx:0,vy:0,vert:.5,hist:[],per:PER_MAX,ph:.5,start:performance.now(),sx:x,sy:y,far:0,pmax:0,voice:null,want:true};
 }
@@ -494,7 +513,7 @@ function down(e){
   e.preventDefault();
   initAudio();if(!held){held=true;t0=performance.now()}
   touches.set(e.pointerId,newTouch(e.clientX,e.clientY));
-  {const t=touches.get(e.pointerId);t.ci=peekNote().ci}
+  {const t=touches.get(e.pointerId);t.ci=peekNote(myIdx).ci}
   notePressure(touches.get(e.pointerId),e);
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
 }
@@ -543,7 +562,7 @@ function up(e){
   unlockAudio();goFull();
   const t=touches.get(e.pointerId);
   if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
-    const str=tapStrength(t),n=peekNote();strike(n,str);
+    const str=tapStrength(t),n=peekNote(myIdx);strike(n,str);
     addRipple(t.sx,t.sy,n.ci,str);
     sendTap(t.sx/W,t.sy/H,str);
   }
@@ -570,8 +589,8 @@ document.addEventListener('visibilitychange',()=>{
 // ---- together: everyone with this page open plays on the same black ----------
 // Your held or moving fingers go out in your presence as screen fractions (0..1), and your taps
 // as a short numbered list (last 4), so a coalesced or dropped update never loses a tap.
-// Other players' fingers become remote touches: they take notes from the same pool (so everyone
-// harmonises), make the same mist, cloud and flings, and their taps ring bells and ripples here.
+// Other players' fingers become remote touches: each player has their own set of notes, the same on
+// every phone (and all sets harmonise), make the same mist, cloud and flings, and their taps ring bells and ripples here.
 // Sound needs one touch of your own first (browsers only start audio after a touch).
 let room=null,mySeq=0,lastSent='';const myTaps=[],peerSeq=new Map();
 const mpEl=document.getElementById('mp');
@@ -593,9 +612,9 @@ const NOTES_EACH=5;
 const voicedLocal=()=>{let n=0;for(const t of touches.values())if(t.voice)n++;return n};
 const voicedPeer=id=>{let n=0;for(const t of remote.values())if(t.peer===id&&t.voice)n++;return n};
 const clamp01=v=>Math.min(Math.max(v,0),1);
-function remoteTap(x,y,str){
+function remoteTap(x,y,str,idx){
   if(!isFinite(x)||!isFinite(y))return;str=isFinite(str)?clamp01(str):.5;
-  const n=peekNote();strike(n,str);addRipple(clamp01(x)*W,clamp01(y)*H,n.ci,str);
+  const n=peekNote(idx);strike(n,str);addRipple(clamp01(x)*W,clamp01(y)*H,n.ci,str);
 }
 function applyPeers(peers){
   const live=new Set(),here=new Set();let others=0;
@@ -603,24 +622,26 @@ function applyPeers(peers){
     if(p.sameTab||p.kind!=='viewer')continue;
     others++;here.add(p.peer);
     const pr=p.presence||{},f=Array.isArray(pr.f)?pr.f.slice(0,10):[];
+    const idx=Number.isInteger(pr.n)&&pr.n>=0&&pr.n<50?pr.n:null;
     for(const a of f){
       if(!Array.isArray(a))continue;
       const x=+a[1],y=+a[2];if(!isFinite(x)||!isFinite(y))continue;
       const key=p.peer+':'+String(a[0]).slice(0,12);live.add(key);
       const X=clamp01(x)*W,Y=clamp01(y)*H;let t=remote.get(key);
       if(!t){t=newTouch(X,Y);t.peer=p.peer;t.want=false;t.far=1e9;t.retry=0;t.ci=NONE;remote.set(key,t);if(!held){held=true;t0=performance.now()}}
-      t.tx=X;t.ty=Y;
+      t.tx=X;t.ty=Y;t.n=idx;
     }
     // taps: on first sight of a player, skip any old ones; after that ring each new number once
     const k=Array.isArray(pr.k)?pr.k.filter(Array.isArray):[];
     if(!peerSeq.has(p.peer)){peerSeq.set(p.peer,Math.max(0,...k.map(a=>+a[0]||0)));continue}
     let max=peerSeq.get(p.peer);
-    for(const a of k){const s=+a[0];if(!(s>max))continue;max=s;remoteTap(+a[1],+a[2],+a[3])}
+    for(const a of k){const s=+a[0];if(!(s>max))continue;max=s;remoteTap(+a[1],+a[2],+a[3],idx)}
     peerSeq.set(p.peer,max);
   }
   for(const key of [...remote.keys()])if(!live.has(key))releaseRemote(key);
   for(const id of [...peerSeq.keys()])if(!here.has(id))peerSeq.delete(id);
-  whoEl.textContent=others?`You + ${others} other${others>1?'s':''}`:aloneText;
+  const me=myIdx==null?'You':`You (player ${myIdx+1})`;
+  whoEl.textContent=others?`${me} + ${others} other${others>1?'s':''}`:aloneText;
   mpEl.hidden=false;
 }
 
@@ -651,6 +672,10 @@ function loadPeer(urls){
 }
 function startNet(isHost,code){
   const states=new Map(),conns=new Map(),mine={};
+  // player numbers: the host is 0 and gives each joiner the lowest free number from 1 up
+  const idxOf=new Map();
+  if(isHost){myIdx=0;mine.n=0}else myIdx=null;
+  const freeIdx=()=>{const t=new Set(idxOf.values());let n=1;while(t.has(n))n++;return n};
   let lastTx=0,timer=0;
   const list=()=>[...states].map(([peer,presence])=>({peer,presence,kind:'viewer',sameTab:false}));
   const update=()=>applyPeers(list());
@@ -665,21 +690,29 @@ function startNet(isHost,code){
     const fail=setTimeout(()=>{if(!c.open&&!isHost)say("Couldn't connect. Some networks block direct connections: try another network, or mobile data.")},20000);
     c.on('open',()=>{
       clearTimeout(fail);conns.set(c.peer,c);
+      if(isHost){const n=freeIdx();idxOf.set(c.peer,n);send(c,{t:'idx',n})}
       send(c,{t:'p',id:myId(),s:mine});
       if(isHost)for(const [id,s] of states)if(id!==c.peer)send(c,{t:'p',id,s});
       update();
     });
     c.on('data',m=>{
-      if(!m||typeof m!=='object'||m.t!=='p'&&m.t!=='left')return;
+      if(!m||typeof m!=='object')return;
+      if(m.t==='idx'){
+        if(!isHost&&Number.isInteger(m.n)&&m.n>0&&m.n<50){myIdx=m.n;mine.n=m.n;bcast({t:'p',id:myId(),s:mine});update()}
+        return;
+      }
+      if(m.t!=='p'&&m.t!=='left')return;
       // the host trusts only the connection's own id; a player can't speak for someone else
       const id=isHost?c.peer:String(m.id||'');if(!id||id===myId())return;
       if(m.t==='left'){if(!isHost){states.delete(id);update()}return}
-      states.set(id,m.s&&typeof m.s==='object'?m.s:{});update();
+      const st=m.s&&typeof m.s==='object'?{...m.s}:{};
+      if(isHost)st.n=idxOf.get(id)??null; // the host decides each player's number
+      states.set(id,st);update();
       if(isHost)bcast({t:'p',id,s:states.get(id)},c.peer);
     });
     const gone=()=>{
       if(!conns.delete(c.peer))return;
-      if(isHost){states.delete(c.peer);bcast({t:'left',id:c.peer})}
+      if(isHost){states.delete(c.peer);idxOf.delete(c.peer);bcast({t:'left',id:c.peer})}
       else{states.clear();aloneText='Lost the connection to the game. Reload to rejoin.'}
       update();
     };
@@ -742,7 +775,7 @@ function frame(now){
   // other players' fingers: ease toward their latest position (updates arrive ~30/s)
   for(const t of remote.values()){
     const k=Math.min(1,dt*16);t.x+=(t.tx-t.x)*k;t.y+=(t.ty-t.y)*k;
-    if(!t.voice&&ac&&now>=t.retry){t.retry=now+500;if(voicedPeer(t.peer)<NOTES_EACH){t.voice=takeVoice();t.ci=colourOf(t.voice)}}
+    if(!t.voice&&ac&&now>=t.retry){t.retry=now+500;if(voicedPeer(t.peer)<NOTES_EACH){t.voice=takeVoice(t.n,false);t.ci=colourOf(t.voice)}}
   }
   // glide flung ghosts: decelerate, bounce off edges, fade; release the note when done
   for(let i=ghosts.length-1;i>=0;i--){
@@ -757,7 +790,15 @@ function frame(now){
   // give a touch its note only once it's clearly a hold or a drag, not a tap
   // each player gets at most NOTES_EACH sounding fingers; extra fingers make silent grey mist
   for(const t of touches.values())if(t.want&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
-    t.want=false;t.voice=voicedLocal()<NOTES_EACH?takeVoice():null;t.ci=colourOf(t.voice);
+    t.want=false;
+    if(voicedLocal()<NOTES_EACH){
+      t.voice=takeVoice(myIdx);
+      if(!t.voice&&used.size>=LV.extra){
+        const theirs=[...sounds].filter(r=>r.kind==='voice'&&r.tier===3).sort((a,b)=>a.t-b.t)[0];
+        if(theirs){kill(theirs);t.voice=takeVoice(myIdx)}
+      }
+    }else t.voice=null;
+    t.ci=colourOf(t.voice);
   }
   monitor(now,dt);enforce();if((++hc&15)===0){checkSound();dbgShow()}
   tickSound(now,dt);

@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<!-- Produced by gypsycake using Claude Opus 5.5, 30 December 2026 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Mist together</title>
+<meta name="claude:search" content="A shared, multiplayer version: everyone who has the page open plays on the same black screen at once, hearing and seeing each other's fingers and taps live. A calm touch toy on a blank black screen. Touching plays a low ethereal drone, each extra finger adds a higher harmonising tone, a quick tap rings a soft bell note and sends a ripple across the black, softer towards the bottom left, and each tone gets louder the larger the shape its finger traces and pulses faster the quicker it moves (but holds steady at a medium pace); wobbling a finger on one spot adds vibrato; flinging a finger off the screen lets its note and cloud glide on and trail away; vertical motion fans each note out into wider intervals, the note grows brighter towards the top, and a soft shush rises towards the right. A fizz of mist surrounds your finger, and each note has its own soft colour, and dragging leaves trails of cloud that linger and slowly disperse. A sensory, fidget or relaxation toy, like drawing with fog.">
+<style>
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<style>
+#tip{position:fixed;inset:auto 0 0;padding:24px 24px calc(24px + env(safe-area-inset-bottom));color:#cfd6ea;font:15px/1.45 system-ui,sans-serif;text-align:center;opacity:.6;pointer-events:none;transition:opacity 1s}
+#tip[hidden]{display:none}
+</style>
+<noscript><div id="tip">This viewer can't play Mist. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div></noscript>
+<style>
+#mp{position:fixed;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#cfd6ea;font:13px/1.4 system-ui,sans-serif;opacity:.65;pointer-events:none;transition:opacity 1s}
+#mp[hidden],#mp [hidden]{display:none}#mp.off{opacity:.2}
+#inv{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+#mp input,#mp button{pointer-events:auto;font:14px system-ui,sans-serif;color:#cfd6ea;background:#111;border:1px solid #333;border-radius:8px;padding:8px 10px;min-height:40px}
+#mp input{width:min(260px,70vw);-webkit-user-select:text;user-select:text}
+#mp button{cursor:pointer}
+</style>
+<div id="mp" hidden><span id="who">Connecting…</span><span id="inv" hidden><input id="link" readonly aria-label="Invite link"><button id="copy" type="button">Copy invite link</button></span></div>
+<div id="tip" hidden>This viewer may not play Mist's sound or go full screen. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div>
+<script>
+{
+// limited viewers (an app's built-in web view, or no Web Audio): show a short note on opening it
+// in the phone's browser. Normal browsers never see it. Without JavaScript the <noscript> note shows.
+{const tip=document.querySelector('div#tip[hidden]');
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(tip&&(/; wv\)|FBAN|FBAV|Instagram|WhatsApp/i.test(navigator.userAgent)||!AC))tip.hidden=false;
+ addEventListener('pointerdown',()=>{if(tip&&!tip.hidden){tip.style.opacity=0;setTimeout(()=>tip.hidden=true,1000)}},{once:true});}
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+let W=0,H=0,dpr=1;
+function size(){dpr=Math.min(window.devicePixelRatio||1,VL?VL.dpr:1.5);W=Math.max(1,innerWidth||document.documentElement.clientWidth||1);H=Math.max(1,innerHeight||document.documentElement.clientHeight||1);cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+size();addEventListener('resize',size);
+
+// colour per tone: soft night-sky pastels that glow well on black and blend gently when they overlap.
+// 0 root drone = moonlight, then one per extra-finger note; the last is for a finger with no sound.
+const PAL=[[214,226,255],[150,180,255],[130,220,205],[190,165,255],[255,170,200],[255,210,150],[160,235,180],[140,210,255],[235,160,240],[255,185,160],[200,200,210]];
+const NONE=PAL.length-1;
+function colourOf(v){return !v?NONE:v.root?0:((v.s-1)%(PAL.length-2))+1}
+// soft round sprite per colour, drawn once: a whitish core fading out through the colour
+const S=128,sprs=PAL.map(([R,G,B])=>{
+  const c=document.createElement('canvas');c.width=c.height=S;
+  const g=c.getContext('2d'),r=g.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2),m=x=>Math.round(x+(255-x)*.55);
+  r.addColorStop(0,`rgba(${m(R)},${m(G)},${m(B)},1)`);r.addColorStop(.35,`rgba(${R},${G},${B},.55)`);
+  r.addColorStop(.7,`rgba(${R},${G},${B},.15)`);r.addColorStop(1,`rgba(${R},${G},${B},0)`);
+  g.fillStyle=r;g.fillRect(0,0,S,S);return c;
+});
+
+const fizz=[],cloud=[],touches=new Map();
+// remote: other players' fingers (key 'peer:pointerId'), handled like local touches
+const remote=new Map(),allT=()=>[...touches.values(),...remote.values()];
+// flings: a finger lifted while moving fast leaves a 'ghost' that keeps gliding (slowing, bouncing
+// off the edges) so its note trails away, and its cloud keeps drawing, over up to TRAIL seconds.
+// taps: a ripple spreads through the black instead of mist. Tap strength comes from touch
+// pressure if this phone reports real pressure values; otherwise from position
+// (bottom-left softest, top-right hardest). Strength scales the bell's volume and the ripple.
+const ripples=[];let realPressure=false;
+// Ripple/tap load control: at most MAX_RIPPLES on screen (fewer if the CPU guard has cut the budget);
+// extra ones make the oldest fade out fast. Rings per ripple drop as more are showing, only the ring
+// itself is painted (not the whole disc), cloud is nudged by the newest 2 only, every other frame.
+// At most MAX_STRIKES tap bells ring at once; a new one fades out the oldest.
+const MAX_RIPPLES=5,MAX_STRIKES=4;let rframe=0;
+// A touch only gets its (costly) note once it's held past TAP_MS or moves, so taps never build notes.
+const ghosts=[],TRAIL=3,FLING=.35,FRICTION=1.4; // FLING: min speed in screen diagonals/s
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+// cloud puff: lingers, then disperses
+function puff(x,y,vx,vy,ci){
+  cloud.push({ci,x:x+rnd(-6,6),y:y+rnd(-6,6),vx:vx*.05+rnd(-.15,.15),vy:vy*.05+rnd(-.15,.15),
+    r:rnd(14,26),gr:rnd(.04,.1),a:rnd(.10,.18),age:0,hold:rnd(1.4,2.4),fade:rnd(3,5.5)});
+}
+function spark(x,y,ci){
+  const ang=rnd(0,Math.PI*2),d=rnd(4,22);
+  fizz.push({ci,x:x+Math.cos(ang)*d,y:y+Math.sin(ang)*d,vx:Math.cos(ang)*rnd(.2,.8),vy:Math.sin(ang)*rnd(.2,.8)-.15,
+    r:rnd(1.2,4),a:rnd(.25,.6),life:rnd(.4,.9),age:0});
+}
+
+// sound: every finger owns one voice. The first finger plays the low root drone,
+// extra fingers play higher tones. Each voice's volume follows its own finger's
+// movement speed, with a swell on top whose period follows how wide an area that
+// finger has covered in the last 1.5 s: small circles = quick pulse, big sweeps = slow.
+// A quick tap (short touch that barely moves) strikes a short bell-like note on release.
+const TAP_MS=250,TAP_PX=15;
+// The airy 'shush' has its own slow, quiet 9 s swell while any finger is down.
+// All scaled to the screen: D = screen diagonal in px.
+// Volume: -40 dB for a tiny path up to full for a path spanning EXT_FULL of the diagonal (dB scale).
+// Period: 6 s when still down to 0.25 s at FULL_SPEED diagonals per second (log scale).
+const PER_MIN=.25,PER_MAX=6,EXT_FULL=.5,WIN=2000,AIR_PERIOD=9000,AIR_MAX=.018;
+// Swell: dips SWELL_DB below the current level at each trough.
+const RANGE_DB=40,SWELL_DB=30,FULL_SPEED=.5,SLOW_SPEED=.15;
+// below SLOW_SPEED the period stays at its slowest.
+// Breathing is smooth and steady (no swell) at medium pace: depth fades out over CALM_IN and back over CALM_OUT.
+const CALM_IN=[.1,.16],CALM_OUT=[.35,.45];
+// Vibrato comes only from the finger: hold one spot and wobble it. Pitch follows the finger's offset
+// from its slowly-moving centre (like a string player's vibrato), up to VIB_CENTS each way, but only while
+// the last 0.6 s of movement stays within HOLD_SPOT of the screen diagonal. Wobbling also keeps the note audible.
+const VIB_CENTS=30,HOLD_SPOT=[.04,.09],WOB_PX=.012;
+// Direction sets the spacing between each note's tones: horizontal = a tight unison cluster,
+// vertical = the tones fan out to consonant intervals (octave below, fifth and octave above).
+// Height sets brightness: low-pass from BR_LO to BR_HI times the note.
+// Left-right position sets the shush: silent at the left edge, AIR_MAX at the right (rightmost finger wins),
+// with a gentle 9 s swell on top.
+// Brightness: two low-pass filters in series (24 dB/octave) sweep from BR_LO to BR_HI times the note,
+// over a rich overtone series, so height clearly changes the tone even on a held note.
+const BR_LO=1.1,BR_HI=14,CEIL=.85;
+// Anti-crackle: bigger audio buffer, root kept out of hard clipping, one LFO per voice,
+// parameter updates only when they change by >1%, at most MAX_EXTRA extra finger voices.
+const MAX_EXTRA=9;
+// ---- quality levels --------------------------------------------------------------
+// A quick check runs when the page loads (a faint border shows while it runs):
+//  - sound: renders 1 s of Mist-like sound into memory as fast as the phone can, and times it
+//  - visuals: draws a few frames of heavy mist off screen, and times them
+// Each gets its own level: full, medium or light. While playing, if the sound falls behind twice
+// in a row the sound steps down a level; if the screen keeps stalling, the visuals step down.
+const LEVELS=[
+  {name:'light',rev:'echo',over:'none',extra:3,
+   root:[[55,.35],[110,.7],[164.8,.25],[329.6,.08],[660,.04]],rootSpread:[[82.41,.3],[329.63,.12]],
+   voice:[[1,.6],[2,.25],[3,.12]],vspread:[[1.5,.3]]},
+  {name:'medium',rev:'short',over:'none',extra:5,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.25],[220.5,.12],[329.6,.07],[440,.06],[660,.035],[880,.025]],rootSpread:[[82.41,.3],[246.94,.14],[440,.08]],
+   voice:[[1,.5],[1,.3,4],[2,.2],[3,.13],[4,.09]],vspread:[[.5,.3],[1.5,.22]]},
+  {name:'full',rev:'full',over:'2x',extra:9,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.06],[550,.045],[660,.035],[880,.025],[1100,.015]],
+   rootSpread:[[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]],
+   voice:[[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]],vspread:[[.5,.3],[1.5,.22],[2,.18]]}
+];
+// cut-offs for the sound check: seconds of work per second of sound
+const FULL_BELOW=.2,MEDIUM_BELOW=.5;
+// visual levels: drawing sharpness, how much mist is kept, fizz per frame, ripple rings, ripple push
+const VLEVELS=[
+  {name:'light',dpr:1,cloud:700,fizz:1,rings:1,push:false,maxRip:3},
+  {name:'medium',dpr:1.5,cloud:1500,fizz:2,rings:2,push:true,maxRip:4},
+  {name:'full',dpr:2,cloud:2500,fizz:3,rings:3,push:true,maxRip:5}];
+// cut-offs for the visual check: milliseconds to draw one heavy frame
+const VFULL_BELOW=20,VMEDIUM_BELOW=50;
+var VQ=1,VL=VLEVELS[1];let vWhy='check running',visMs=null,vRun=0,checks=0;
+var Q=1,LV=LEVELS[1];let qWhy='check running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
+function choose(q,why){
+  q=Math.max(0,Math.min(2,q));const changed=q!==Q;Q=q;LV=LEVELS[q];qWhy=why;log('sound: '+LV.name+' ('+why+')');
+  showLevel();
+  if(changed&&ac)rebuildSound('switching to '+LV.name+' quality');
+}
+function chooseVisual(q,why){
+  q=Math.max(0,Math.min(2,q));VQ=q;VL=VLEVELS[q];vWhy=why;log('visuals: '+VL.name+' ('+why+')');
+  size();showLevel();
+}
+// time a few frames of heavy mist drawn off screen at full sharpness
+function visualCheck(){
+  try{
+    const c=document.createElement('canvas'),w=Math.min(W*2,1600),h=Math.min(H*2,3200);c.width=w;c.height=h;
+    const x=c.getContext('2d');x.globalCompositeOperation='lighter';
+    const t0=performance.now();
+    for(let f=0;f<4;f++){x.fillStyle='#000';x.globalCompositeOperation='source-over';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+      for(let i=0;i<900;i++){const r=20+(i%40);x.globalAlpha=.12;x.drawImage(sprs[i%sprs.length],(i*97)%w-r,(i*53)%h-r,r*2,r*2)}}
+    x.getImageData(0,0,1,1); // make sure the drawing has actually happened before stopping the clock
+    const ms=(performance.now()-t0)/4;visMs=Math.round(ms*10)/10;
+    chooseVisual(ms<VFULL_BELOW?2:ms<VMEDIUM_BELOW?1:0,'one heavy frame took '+visMs+' ms');
+  }catch(e){chooseVisual(1,'visual check failed')}
+  checkDone();
+}
+// faint border around the screen while the checks run
+let border=null;
+function checkStart(){
+  border=document.createElement('div');
+  border.style.cssText='position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s;z-index:5';
+  document.body.appendChild(border);requestAnimationFrame(()=>border.style.opacity=1);
+}
+function checkDone(){if(++checks>=2&&border){const b=border;setTimeout(()=>{b.style.opacity=0;setTimeout(()=>b.remove(),600)},300)}}
+function benchmark(){
+  const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!OAC){choose(1,'no sound check available');checkDone();visualCheck();return}
+  let oc;try{oc=new OAC(2,48000,48000)}catch(e){choose(1,'sound check could not start');checkDone();visualCheck();return}
+  // the work of the full level: drone, three finger notes, reverb, limiter and overtone stages
+  const sum=oc.createGain();sum.gain.value=.05;
+  const n=LEVELS[2].root.length+LEVELS[2].rootSpread.length+3*(LEVELS[2].voice.length+LEVELS[2].vspread.length);
+  for(let i=0;i<n;i++){const o=oc.createOscillator();o.frequency.value=110+i*37;o.connect(sum);o.start()}
+  const mk=over=>{const w=oc.createWaveShaper(),c=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/511.5-1;c[i]=Math.tanh(2*x)}w.curve=c;w.oversample=over;return w};
+  const sh=mk('2x'),rev=oc.createConvolver(),ln=48000*2.5,ib=oc.createBuffer(2,ln,48000);
+  for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<ln;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/ln,2.5)}
+  rev.buffer=ib;const lim=oc.createDynamicsCompressor(),cap=mk('2x');
+  sum.connect(sh);sh.connect(rev);sh.connect(lim);rev.connect(lim);lim.connect(cap);cap.connect(oc.destination);
+  const t0=performance.now();
+  const done=()=>{const ms=performance.now()-t0,load=ms/1000;benchMs=Math.round(ms);
+    let q=load<FULL_BELOW?2:load<MEDIUM_BELOW?1:0;
+    if(navigator.deviceMemory&&navigator.deviceMemory<=2)q=Math.min(q,1);
+    choose(q,'1 s of sound took '+benchMs+' ms');checkDone();setTimeout(visualCheck,30)};
+  try{const p=oc.startRendering();if(p&&p.then)p.then(done,()=>{choose(1,'sound check failed');checkDone();visualCheck()});else oc.oncomplete=done}
+  catch(e){choose(1,'sound check failed');checkDone();visualCheck()}
+}
+// small label so you can see which level was picked (fades after a few seconds)
+let lvlEl=null,lvlT=null;
+const SHOW_LEVEL=/[?&]debug\b/.test(location.search);
+function showLevel(){
+  if(!SHOW_LEVEL)return;
+  if(!lvlEl){lvlEl=document.createElement('div');lvlEl.style.cssText='position:fixed;left:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));color:#9fb0d0;font:13px/1.4 system-ui,sans-serif;opacity:0;transition:opacity 1s;pointer-events:none';document.body.appendChild(lvlEl)}
+  lvlEl.textContent='sound: '+LV.name+' \u00b7 visuals: '+VL.name;lvlEl.style.opacity=.75;
+  clearTimeout(lvlT);lvlT=setTimeout(()=>lvlEl.style.opacity=0,7000);
+}
+function setP(p,v,tc,ct){
+  if(!Number.isFinite(v)||!Number.isFinite(ct))return;
+  if(p._v!==undefined&&Math.abs(v-p._v)<=Math.abs(p._v)*.01+1e-5)return;
+  p._v=v;p.setTargetAtTime(v,ct,tc);
+}
+let nb=null,ac=null,master=null,air=null,root=null,held=false,t0=0;
+function impulse(sec){
+  const n=Math.floor(ac.sampleRate*sec),b=ac.createBuffer(2,n,ac.sampleRate);
+  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5)}
+  return b;
+}
+// ---- sound health ---------------------------------------------------------------
+// The output is checked a few times a second. If it has turned into not-a-number (which leaves
+// Chrome silent for good), the whole sound engine is thrown away and rebuilt.
+let watch=null,wbuf=new Float32Array(256),resets=0;const dlog=[];
+function log(m){const t=(performance.now()/1000).toFixed(1);dlog.push(t+'s  '+m);if(dlog.length>8)dlog.shift()}
+function checkSound(){
+  if(!ac||!watch||ac.state!=='running')return;
+  watch.getFloatTimeDomainData(wbuf);
+  for(let i=0;i<wbuf.length;i++)if(!Number.isFinite(wbuf[i])){rebuildSound();return}
+}
+function rebuildSound(why){
+  resets++;log(why||'sound broke (not a number), rebuilding');
+  const old=ac;ac=null;root=null;master=null;air=null;watch=null;nb=null;
+  sounds.clear();used.clear();ghosts.length=0;
+  for(const t of touches.values()){t.voice=null;t.want=true}
+  for(const t of remote.values()){t.voice=null;t.retry=0}
+  try{old.close()}catch(_){}
+  // start timing afresh with the new engine (the old one's clock no longer applies)
+  monW=0;warm=0;badRun=0;frames=slow=0;
+  initAudio();unlockAudio();
+}
+function initAudio(){
+  if(ac){ac.resume&&ac.resume();return}
+  const AC=window.AudioContext||window.webkitAudioContext;
+  try{ac=new AC({latencyHint:'playback'})}catch(e){try{ac=new AC()}catch(_){ac=null;return}}
+  master=ac.createGain();master.gain.value=1;
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=9000;lp.Q.value=.3;
+  const dry=ac.createGain();dry.gain.value=.5;const wet=ac.createGain();wet.gain.value=.7;
+  master.connect(lp);lp.connect(dry);
+  if(LV.rev==='echo'){
+    // cheap echo: two filtered feedback delays instead of a reverb
+    for(const [dt,fb] of [[.071,.3],[.113,.3],[.167,.28],[.229,.26]]){
+      const d=ac.createDelay(1);d.delayTime.value=dt;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
+      const g=ac.createGain();g.gain.value=fb;const o=ac.createGain();o.gain.value=.55;lp.connect(d);d.connect(f);f.connect(g);g.connect(d);f.connect(o);o.connect(wet);
+    }
+  }else{const rev=ac.createConvolver();rev.buffer=impulse(LV.rev==='full'?2.5:1.2);lp.connect(rev);rev.connect(wet)}
+  // output: drive, limiter, then a hard ceiling. The final shaper's curve ends at +-CEIL,
+  // so the signal can never exceed CEIL of full scale, whatever goes in (no clipping crackle).
+  const drive=ac.createGain();drive.gain.value=1.3;
+  const lim=ac.createDynamicsCompressor();
+  lim.threshold.value=-6;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.005;lim.release.value=.3;
+  const cap=ac.createWaveShaper(),cc=new Float32Array(2048);
+  for(let i=0;i<2048;i++){const x=i/1023.5-1;cc[i]=CEIL*Math.tanh(1.6*x)/Math.tanh(1.6)}
+  cap.curve=cc;cap.oversample=LV.over;
+  dry.connect(drive);wet.connect(drive);drive.connect(lim);lim.connect(cap);cap.connect(ac.destination);
+  watch=ac.createAnalyser();watch.fftSize=256;cap.connect(watch);
+  ac.onstatechange=()=>log('sound '+ac.state);
+  try{if(ac.renderCapacity){ac.renderCapacity.addEventListener('update',e=>{if(e.underrunRatio>.01||e.averageLoad>.85)rcBad=true});ac.renderCapacity.start({updateInterval:1})}}catch(_){}log('sound engine started, '+ac.sampleRate+' Hz');
+  // white-noise buffer for the shush
+  nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+  {const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  // root drone: soft stack of sines; partner oscillators (P) are detuned by the chorus width
+  const rg=ac.createGain();rg.gain.value=0;
+  // gentle saturation adds overtones so the low root is audible on small phone speakers
+  const sh=ac.createWaveShaper(),cv2=new Float32Array(1024);
+  for(let i=0;i<1024;i++){const x=i/511.5-1;cv2[i]=Math.tanh(2.2*x)/Math.tanh(2.2)}
+  sh.curve=cv2;sh.oversample=LV.over;
+  // pre/post gains keep the shaper's input under +-0.7 so it saturates softly and never hard-clips
+  const pre=ac.createGain();pre.gain.value=.45;const post=ac.createGain();post.gain.value=1.1;
+  const rf=lpf(600),rf2=lpf(600);
+  rg.connect(pre);pre.connect(sh);sh.connect(post);post.connect(rf);rf.connect(rf2);rf2.connect(master);
+  const rl=lfo(.05,.2,[]);
+  const rc=ac.createGain(),rs=ac.createGain();rs.gain.value=0;rc.connect(rg);rs.connect(rg);
+  // the drone's tones only run while a finger is using it (see rootOn / rootOff)
+  root={root:true,g:rg,cg:rc,sg:rs,filt:rf,filt2:rf2,vib:rl,base:.9,busy:false,f:110,fc:110,osc:[],live:false,offT:null};
+  // faint airy breath
+  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;
+  const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=380;bp.Q.value=1.1;
+  air=ac.createGain();air.gain.value=0;ns.connect(bp);bp.connect(air);air.connect(lp);ns.start();
+}
+// extra fingers: higher tones that sit on the A root (55 Hz)
+// E4 A4 B4 C#5 E5 F#5 A5 B5 C#6 - fifths, octaves, 9th, 3rd, 6th: open and consonant
+const TONES=[329.63,440,493.88,554.37,659.25,739.99,880,987.77,1108.73],used=new Set();
+function lpf(f){const b=ac.createBiquadFilter();b.type='lowpass';b.Q.value=.6;b.frequency.value=f;return b}
+// one pitch-control source per voice, shared by its oscillators (no automatic wobble: offset 0 = in tune).
+// Each oscillator's frequency moves by f*0.002*offset, so offset = cents*0.289 bends the whole voice.
+function lfo(lo,hi,nodes){
+  // older browsers without ConstantSource: a do-nothing stand-in (no vibrato, everything else works)
+  if(!ac.createConstantSource)return {offset:{value:0,setTargetAtTime(){}},connect(){}};
+  const c=ac.createConstantSource();c.offset.value=0;c.start();nodes.push(c);return c;
+}
+// one slowly-wavering sine into dest
+function osc(f,g,det,dest,nodes,l){
+  const o=ac.createOscillator(),v=ac.createGain();o.type='sine';o.frequency.value=f;o.detune.value=det||0;v.gain.value=g;
+  const lg=ac.createGain();lg.gain.value=f*.002;
+  l.connect(lg);lg.connect(o.frequency);o.connect(v);v.connect(dest);o.start();nodes.push(o);
+}
+// ---- CPU guard ----------------------------------------------------------------
+// Every running sound is registered with a cost (roughly its oscillator count) and a tier.
+// If the total goes over the budget, the lowest tier goes first, oldest first, with a short fade:
+//   0 tap bells  <  1 released notes still fading  <  2 flung trails  <  3 held fingers  <  4 root drone (never cut)
+// The budget itself adapts: if the audio clock falls behind real time or frames start stalling
+// (signs the phone can't keep up), it drops to 75% of what's playing; after 5 s of smooth running
+// it creeps back up.
+const BUDGET_MAX=150,BUDGET_MIN=31,COST_ROOT=18,COST_VOICE=13,COST_STRIKE=4;
+const sounds=new Set();let budget=BUDGET_MAX;
+function costNow(){let c=ac&&root&&root.live?COST_ROOT:0;for(const r of sounds)c+=r.cost;return c}
+function kill(r){
+  sounds.delete(r);
+  if(r.kind==='strike'){r.stop();return}
+  const v=r.voice;
+  for(const t of allT())if(t.voice===v)t.voice=null;
+  const gi=ghosts.findIndex(g=>g.voice===v);if(gi>=0)ghosts.splice(gi,1);
+  dropVoice(v,true);
+}
+function enforce(){
+  let c=costNow();if(c<=budget)return;
+  const list=[...sounds].filter(r=>r.tier<4).sort((a,b)=>a.tier-b.tier||a.t-b.t);
+  for(const r of list){if(c<=budget)break;c-=r.cost;kill(r)}
+}
+let monA=0,monW=0,frames=0,slow=0,healthy=0,warm=0;
+function monitor(now,dt){
+  frames++;if(dt>.045)slow++;
+  if(!ac||ac.state!=='running'){monW=0;warm=0;return}
+  if(!monW){monA=ac.currentTime;monW=now;frames=slow=0;return}
+  // 2 s windows: long enough that the audio clock's chunky updates don't cause false alarms
+  if(now-monW<2000)return;
+  if(warm<1){warm++;monA=ac.currentTime;monW=now;frames=slow=0;return}
+  const ratio=(ac.currentTime-monA)/((now-monW)/1000);
+  const soundBad=ratio<.95||rcBad,visBad=slow/frames>.2;rcBad=false;
+  // screen stalling: lighten the visuals first
+  if(visBad){log('screen stalling ('+Math.round(slow/frames*100)+'% slow frames)');
+    if(++vRun>=2&&VQ>0){vRun=0;stepDowns++;chooseVisual(VQ-1,'stepped down while playing')}}else vRun=0;
+  if(soundBad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0;
+    log('sound falling behind (clock '+(ratio*100).toFixed(0)+'%)');
+    if(++badRun>=2&&Q>0){badRun=0;stepDowns++;choose(Q-1,'stepped down while playing');return}}
+  else{badRun=0;if((healthy+=2)>=6){budget=Math.min(BUDGET_MAX,budget+13);healthy=4}}
+  monA=ac.currentTime;monW=now;frames=slow=0;
+}
+// start the drone's tones when a finger takes the drone; stop them a little after it's released
+function rootOn(){
+  clearTimeout(root.offT);if(root.live)return;
+  LV.root.forEach(([f,g,d])=>osc(f,g,d,root.cg,root.osc,root.vib));
+  LV.rootSpread.forEach(([f,g])=>osc(f,g,0,root.sg,root.osc,root.vib));
+  root.live=true;
+}
+function rootOff(){
+  const r=root;clearTimeout(r.offT);
+  r.offT=setTimeout(()=>{if(r.busy)return;r.osc.forEach(o=>{try{o.stop()}catch(_){}});r.osc=[];r.live=false},2600);
+}
+function takeVoice(){
+  if(!ac)return null;
+  if(!root.busy){root.busy=true;rootOn();return root}
+  if(used.size>=Math.min(MAX_EXTRA,LV.extra))return null;
+  let s=1;while(used.has(s))s++;used.add(s);
+  const f=TONES[(s-1)%TONES.length]*(s>TONES.length?2:1);
+  const g=ac.createGain();g.gain.value=0;
+  const vf=lpf(f*3),vf2=lpf(f*3);
+  g.connect(vf);vf.connect(vf2);vf2.connect(master);
+  const nodes=[],cg=ac.createGain(),sg=ac.createGain();sg.gain.value=0;cg.connect(g);sg.connect(g);
+  const vl=lfo(.15,.35,nodes);
+  // fundamental cluster plus overtone series 2..8 (about 1/n falloff) for the filter to sweep
+  LV.voice.forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
+  // spread: octave below, fifth above, octave above
+  LV.vspread.forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
+  const v={s,g,cg,sg,filt:vf,filt2:vf2,vib:vl,nodes,base:.12,f,fc:f};
+  v.rec={kind:'voice',tier:3,cost:COST_VOICE,t:performance.now(),voice:v};sounds.add(v.rec);
+  return v;
+}
+// tap: soft mallet strike, quick attack and ~1 s ring, a little inharmonic shimmer
+function strike(v,str){
+  if(!v||!ac)return;
+  str=Number.isFinite(str)?Math.min(1,Math.max(0,str)):.5;
+  // Bells are pitched and voiced to carry on small phone speakers: the first finger's bell is A4 (440 Hz),
+  // with brighter overtones. Soft taps (bottom left) are 24 dB down: clearly quieter but still audible.
+  const t=ac.currentTime,f=v.root?440:v.f,amp=(v.root?.2:.16)*Math.pow(10,-24*(1-str)/20);
+  const g=ac.createGain();g.connect(master);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);
+  g.gain.exponentialRampToValueAtTime(.0005,t+1.4);
+  const os=[];
+  [[1,1],[2,.35],[3,.15],[4.2,.08],[v.root?.5:5.4,.06]].forEach(([m,a])=>{
+    const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
+    og.gain.setValueAtTime(a,t);og.gain.exponentialRampToValueAtTime(a*.01,t+(m>1.5?.5:1.4));
+    o.connect(og);og.connect(g);o.start(t);o.stop(t+1.5);os.push(o);
+  });
+  const rec={kind:'strike',tier:0,cost:COST_STRIKE,t:performance.now(),stop(){
+    const n=ac.currentTime;g.gain.cancelScheduledValues(n);g.gain.setTargetAtTime(0,n,.05);
+    os.forEach(o=>{try{o.stop(n+.3)}catch(e){}});
+  }};
+  sounds.add(rec);
+  const bells=[...sounds].filter(r=>r.kind==='strike').sort((a,b)=>a.t-b.t);
+  for(let i=0;i<bells.length-MAX_STRIKES;i++)kill(bells[i]);
+  enforce();
+  setTimeout(()=>{sounds.delete(rec);g.disconnect()},1600);
+}
+// release a voice: fade out, then stop its oscillators (fast = being cut by the CPU guard)
+function dropVoice(v,fast){
+  if(!v)return;
+  const t=ac.currentTime;v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,fast?.1:.35);v.g.gain._v=0;
+  if(v.root){v.busy=false;rootOff();return}
+  used.delete(v.s);
+  if(sounds.has(v.rec)){v.rec.tier=1;v.rec.t=performance.now()}
+  clearTimeout(v.timer);
+  v.timer=setTimeout(()=>{sounds.delete(v.rec);v.nodes.forEach(o=>{try{o.stop()}catch(e){}});v.g.disconnect()},fast?600:2200);
+}
+function tickSound(now,dt){
+  if(!ac)return;
+  const ct=ac.currentTime;
+  let right=0;
+  for(const t of [...allT(),...ghosts]){
+    right=Math.max(right,Math.min(Math.max(t.x/W,0),1));
+    const D=Math.hypot(W,H);
+    // speed in screen diagonals per second -> intensity 0..1 (fast to rise, slower to settle)
+    const sp=dt>0?Math.hypot(t.x-t.px,t.y-t.py)/dt/D:0;
+    const want=Math.pow(Math.min(Math.max((sp-SLOW_SPEED)/(FULL_SPEED-SLOW_SPEED),0),1),1.5);
+    t.int+=(want-t.int)*Math.min(1,dt*(want>t.int?4:2));
+    t.spd=(t.spd||0)+(sp-(t.spd||0))*Math.min(1,dt*4);
+    // size of the path traced in the last WIN ms: bounding-box diagonal as a share of the screen's
+    t.hist.push(t.x,t.y,now);
+    while(t.hist.length>3&&now-t.hist[2]>WIN)t.hist.splice(0,3);
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+    for(let i=0;i<t.hist.length;i+=3){const x=t.hist[i],y=t.hist[i+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+    const ext=Math.min(Math.hypot(x1-x0,y1-y0)/D/EXT_FULL,1);
+    const perT=PER_MAX*Math.pow(PER_MIN/PER_MAX,t.int);
+    t.ext+=(ext-t.ext)*Math.min(1,dt*4);
+    t.per+=(perT-t.per)*Math.min(1,dt*3);
+    t.ph=(t.ph+dt/t.per)%1;
+    // direction of travel: 0 = horizontal, 1 = vertical (held when nearly still)
+    if(dt>0){const k=Math.min(1,dt*8);t.vx+=((t.x-t.px)/dt-t.vx)*k;t.vy+=((t.y-t.py)/dt-t.vy)*k}
+    const ax=Math.abs(t.vx),ay=Math.abs(t.vy);
+    if(ax+ay>D*.03)t.vert+=(ay/(ax+ay)-t.vert)*Math.min(1,dt*6);
+    const sm=(a,b,x)=>Math.min(Math.max((x-a)/(b-a),0),1);
+    // finger vibrato: is the finger holding one spot? (extent of the last 0.6 s)
+    let lx0=1e9,lx1=-1e9,ly0=1e9,ly1=-1e9;
+    for(let i=t.hist.length-3;i>=0&&now-t.hist[i+2]<600;i-=3){const x=t.hist[i],y=t.hist[i+1];if(x<lx0)lx0=x;if(x>lx1)lx1=x;if(y<ly0)ly0=y;if(y>ly1)ly1=y}
+    const gate=t.fade?0:1-sm(HOLD_SPOT[0],HOLD_SPOT[1],Math.hypot(lx1-lx0,ly1-ly0)/D);
+    if(t.cx===undefined){t.cx=t.x;t.cy=t.y}
+    {const k=Math.min(1,dt*2.5);t.cx+=(t.x-t.cx)*k;t.cy+=(t.y-t.cy)*k}
+    const off=Math.max(-1,Math.min(1,((t.x-t.cx)+(t.cy-t.y))/(WOB_PX*D)));
+    t.wob=(t.wob||0)+(Math.abs(off)-(t.wob||0))*Math.min(1,dt*3);
+    const wobbling=gate*Math.min(t.wob*2,1);
+    const v=t.voice;if(!v)continue;
+    setP(v.vib.offset,gate*off*VIB_CENTS*.289,.015,ct);
+    // breathing depth: full when slow, none at medium pace, back when fast; off while wobbling
+    const calm=sm(CALM_IN[0],CALM_IN[1],t.spd)*(1-sm(CALM_OUT[0],CALM_OUT[1],t.spd));
+    const depth=(1-calm)*(1-wobbling);
+    const sw=(1-Math.cos(2*Math.PI*t.ph))/2;
+    const extEff=Math.max(t.ext,.75*wobbling);
+    const lvl=Math.pow(10,(-RANGE_DB*(1-extEff)-SWELL_DB*depth*(1-sw))/20)*(t.fade??1);
+    setP(v.g.gain,v.base*lvl,.06,ct);
+    // tone spacing from direction: horizontal = tight cluster, vertical = fanned-out intervals
+    setP(v.cg.gain,1-.45*t.vert,.08,ct);
+    setP(v.sg.gain,t.vert,.08,ct);
+    // position: higher = brighter
+    const px=Math.min(Math.max(t.x/W,0),1),py=Math.min(Math.max(1-t.y/H,0),1);
+    const cut=v.fc*BR_LO*Math.pow(BR_HI/BR_LO,py);
+    setP(v.filt.frequency,cut,.06,ct);setP(v.filt2.frequency,cut,.06,ct);
+  }
+  const airT=held?AIR_MAX*right*right*(.6+.4*(1-Math.cos(2*Math.PI*(now-t0)/AIR_PERIOD))/2):0;
+  setP(air.gain,airT,held?.08:.8,ct);
+}
+
+// which note the next new touch would get (for a tap's bell and colour, without building the note)
+function peekNote(){
+  if(!ac||!root.busy)return {root:true,f:110,ci:0};
+  let s=1;while(used.has(s))s++;
+  return {root:false,s,f:TONES[(s-1)%TONES.length]*(s>TONES.length?2:1),ci:colourOf({s})};
+}
+function newTouch(x,y){
+  return {x,y,px:x,py:y,acc:0,int:0,ext:0,vx:0,vy:0,vert:.5,hist:[],per:PER_MAX,ph:.5,start:performance.now(),sx:x,sy:y,far:0,pmax:0,voice:null,want:true};
+}
+// a tap's ripple (local or from another player), with the on-screen cap
+function addRipple(x,y,ci,str){
+  ripples.push({x,y,ci,age:0,str,life:1.9+1.6*str});
+  const cap=Math.min(VL.maxRip,budget<BUDGET_MAX*.8?3:MAX_RIPPLES);
+  for(let i=0;i<ripples.length-cap;i++){const o=ripples[i];o.life=Math.min(o.life,o.age+.35)}
+  while(ripples.length>cap*2)ripples.shift();
+}
+function down(e){
+  e.preventDefault();
+  initAudio();if(!held){held=true;t0=performance.now()}
+  touches.set(e.pointerId,newTouch(e.clientX,e.clientY));
+  {const t=touches.get(e.pointerId);t.ci=peekNote().ci}
+  notePressure(touches.get(e.pointerId),e);
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+}
+function notePressure(t,e){
+  const p=e.pressure;
+  // most touch screens report a fixed 0, 0.5 or 1; anything else means real pressure sensing
+  if(e.pointerType==='touch'&&p>0&&p!==.5&&p!==1)realPressure=true;
+  if(p>t.pmax)t.pmax=p;
+}
+function tapStrength(t){
+  if(realPressure&&t.pmax>0)return Math.min(1,Math.max(0,(t.pmax-.05)/.6));
+  const px=Math.min(Math.max(t.sx/W,0),1),py=Math.min(Math.max(1-t.sy/H,0),1);
+  return (px+py)/2;
+}
+function move(e){
+  const t=touches.get(e.pointerId);if(!t)return;
+  t.x=e.clientX;t.y=e.clientY;
+  t.far=Math.max(t.far,Math.hypot(t.x-t.sx,t.y-t.sy));
+  notePressure(t,e);
+}
+// full screen: browsers only allow it right after a tap is lifted, so try on every lift
+// while not already full screen (refusals, e.g. on iPhone, are ignored). Also resume audio here,
+// since some phones only unlock sound on a finger lift.
+// Sound first: phones only let sound start or resume straight after a touch, and a full-screen
+// request can use up that permission, so sound is always woken before full screen is tried.
+// If the browser refuses full screen once, it isn't asked again (so it can't keep blocking sound).
+let fsRefused=false,unlocked=false;
+function unlockAudio(){
+  if(!ac)return;
+  if(ac.state!=='running'&&ac.resume){try{const p=ac.resume();p&&p.catch&&p.catch(e=>log('resume refused: '+(e&&e.name||e)))}catch(e){log('resume error')}}
+  // play one silent sample inside the touch: some phones only fully open the sound output this way
+  if(!unlocked){try{const b=ac.createBuffer(1,1,ac.sampleRate),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0);unlocked=true}catch(_){}}
+}
+// full screen starts on the first finger lift (sound is woken first, see unlockAudio)
+const FULL_SCREEN=true;
+function goFull(){
+  if(!FULL_SCREEN)return;
+  const d=document,el=d.documentElement;
+  if(fsRefused||d.fullscreenElement||d.webkitFullscreenElement)return;
+  const f=el.requestFullscreen||el.webkitRequestFullscreen;if(!f){fsRefused=true;return}
+  try{const p=f.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{fsRefused=true})}catch(_){fsRefused=true}
+}
+// extra wake-up points: these touch events count as permission on Android even when others don't
+for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
+function up(e){
+  unlockAudio();goFull();
+  const t=touches.get(e.pointerId);
+  if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
+    const str=tapStrength(t),n=peekNote();strike(n,str);
+    addRipple(t.sx,t.sy,n.ci,str);
+    sendTap(t.sx/W,t.sy/H,str);
+  }
+  if(t){
+    const sp=Math.hypot(t.vx,t.vy)/Math.hypot(W,H);
+    if(e.type==='pointerup'&&t.voice&&sp>FLING){t.age=0;t.fade=1;ghosts.push(t);if(t.voice.rec)t.voice.rec.tier=2}
+    else dropVoice(t.voice);
+  }
+  touches.delete(e.pointerId);if(!touches.size&&!remote.size)held=false}
+cv.addEventListener('pointerdown',down);
+cv.addEventListener('pointermove',move);
+cv.addEventListener('pointerup',up);
+cv.addEventListener('pointercancel',up);
+addEventListener('contextmenu',e=>e.preventDefault());
+// Pause only if the page stays hidden for over a second: some phones report the page as hidden
+// for a moment while switching to full screen, and that must not stop the sound.
+let hideTimer=null;
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(hideTimer);
+  if(document.hidden)hideTimer=setTimeout(()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();remote.forEach(t=>dropVoice(t.voice));remote.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}},1000);
+  else unlockAudio();
+});
+
+// ---- together: everyone with this page open plays on the same black ----------
+// Your held or moving fingers go out in your presence as screen fractions (0..1), and your taps
+// as a short numbered list (last 4), so a coalesced or dropped update never loses a tap.
+// Other players' fingers become remote touches: they take notes from the same pool (so everyone
+// harmonises), make the same mist, cloud and flings, and their taps ring bells and ripples here.
+// Sound needs one touch of your own first (browsers only start audio after a touch).
+let room=null,mySeq=0,lastSent='';const myTaps=[],peerSeq=new Map();
+const mpEl=document.getElementById('mp');
+function sendTap(x,y,str){myTaps.push([++mySeq,+x.toFixed(3),+y.toFixed(3),+str.toFixed(2)]);if(myTaps.length>4)myTaps.shift()}
+function sendState(){
+  if(!room)return;
+  const f=[];for(const [id,t] of touches)if(!t.want&&f.length<10)f.push([id,+(t.x/W).toFixed(3),+(t.y/H).toFixed(3)]);
+  const s=JSON.stringify([f,myTaps]);if(s===lastSent)return;lastSent=s;
+  room.presence({f,k:myTaps}).catch(()=>{});
+}
+function releaseRemote(key){
+  const t=remote.get(key);if(!t)return;remote.delete(key);
+  const sp=Math.hypot(t.vx,t.vy)/Math.hypot(W,H);
+  if(t.voice&&sp>FLING){t.age=0;t.fade=1;ghosts.push(t);if(t.voice.rec)t.voice.rec.tier=2}
+  else dropVoice(t.voice);
+  if(!touches.size&&!remote.size)held=false;
+}
+const NOTES_EACH=5;
+const voicedLocal=()=>{let n=0;for(const t of touches.values())if(t.voice)n++;return n};
+const voicedPeer=id=>{let n=0;for(const t of remote.values())if(t.peer===id&&t.voice)n++;return n};
+const clamp01=v=>Math.min(Math.max(v,0),1);
+function remoteTap(x,y,str){
+  if(!isFinite(x)||!isFinite(y))return;str=isFinite(str)?clamp01(str):.5;
+  const n=peekNote();strike(n,str);addRipple(clamp01(x)*W,clamp01(y)*H,n.ci,str);
+}
+function applyPeers(peers){
+  const live=new Set(),here=new Set();let others=0;
+  for(const p of peers){
+    if(p.sameTab||p.kind!=='viewer')continue;
+    others++;here.add(p.peer);
+    const pr=p.presence||{},f=Array.isArray(pr.f)?pr.f.slice(0,10):[];
+    for(const a of f){
+      if(!Array.isArray(a))continue;
+      const x=+a[1],y=+a[2];if(!isFinite(x)||!isFinite(y))continue;
+      const key=p.peer+':'+String(a[0]).slice(0,12);live.add(key);
+      const X=clamp01(x)*W,Y=clamp01(y)*H;let t=remote.get(key);
+      if(!t){t=newTouch(X,Y);t.peer=p.peer;t.want=false;t.far=1e9;t.retry=0;t.ci=NONE;remote.set(key,t);if(!held){held=true;t0=performance.now()}}
+      t.tx=X;t.ty=Y;
+    }
+    // taps: on first sight of a player, skip any old ones; after that ring each new number once
+    const k=Array.isArray(pr.k)?pr.k.filter(Array.isArray):[];
+    if(!peerSeq.has(p.peer)){peerSeq.set(p.peer,Math.max(0,...k.map(a=>+a[0]||0)));continue}
+    let max=peerSeq.get(p.peer);
+    for(const a of k){const s=+a[0];if(!(s>max))continue;max=s;remoteTap(+a[1],+a[2],+a[3])}
+    peerSeq.set(p.peer,max);
+  }
+  for(const key of [...remote.keys()])if(!live.has(key))releaseRemote(key);
+  for(const id of [...peerSeq.keys()])if(!here.has(id))peerSeq.delete(id);
+  whoEl.textContent=others?`You + ${others} other${others>1?'s':''}`:aloneText;
+  mpEl.hidden=false;
+}
+
+// ---- connection: PeerJS (WebRTC), no Claude needed -----------------------------
+// The first person to open the page (no #code in the address) hosts a game and gets an invite
+// link ending in #code. Whoever opens that link joins. Everyone connects to the host, who
+// passes each player's state on to the others. PeerJS's free public server only introduces
+// the browsers; after that the game data goes directly between them (or via a relay server
+// when a network blocks direct connections).
+const whoEl=document.getElementById('who'),invEl=document.getElementById('inv'),linkEl=document.getElementById('link');
+let aloneText='Just you so far. Send the invite link to play together.';
+const PREFIX='mist-together-',say=s=>{whoEl.textContent=s;mpEl.hidden=false};
+document.getElementById('copy').addEventListener('click',async e=>{
+  const b=e.currentTarget;
+  try{await navigator.clipboard.writeText(linkEl.value);b.textContent='Copied'}
+  catch(_){linkEl.focus();linkEl.select();b.textContent='Press copy on your keyboard'}
+  setTimeout(()=>b.textContent='Copy invite link',2000);
+});
+// stop taps on the invite bar from also playing a note
+for(const ev of ['pointerdown','pointerup'])mpEl.addEventListener(ev,e=>e.stopPropagation());
+function loadPeer(urls){
+  return new Promise(res=>{
+    if(window.Peer)return res(true);
+    const next=i=>{if(i>=urls.length)return res(false);
+      const s=document.createElement('script');s.src=urls[i];s.onload=()=>res(!!window.Peer);s.onerror=()=>next(i+1);document.head.appendChild(s)};
+    next(0);
+  });
+}
+function startNet(isHost,code){
+  const states=new Map(),conns=new Map(),mine={};
+  let lastTx=0,timer=0;
+  const list=()=>[...states].map(([peer,presence])=>({peer,presence,kind:'viewer',sameTab:false}));
+  const update=()=>applyPeers(list());
+  const send=(c,m)=>{try{if(c.open)c.send(m)}catch(_){}};
+  const bcast=(m,except)=>{for(const [id,c] of conns)if(id!==except)send(c,m)};
+  const link=location.href.split('#')[0]+'#'+code;
+  linkEl.value=link;invEl.hidden=false;
+  if(location.protocol==='file:')aloneText='Just you so far. This file is on your own device, so your friend needs their own copy, opened with #'+code+' added to the end of the address.';
+  const me=new Peer(isHost?PREFIX+code:undefined);
+  const myId=()=>me.id;
+  function attach(c){
+    const fail=setTimeout(()=>{if(!c.open&&!isHost)say("Couldn't connect. Some networks block direct connections: try another network, or mobile data.")},20000);
+    c.on('open',()=>{
+      clearTimeout(fail);conns.set(c.peer,c);
+      send(c,{t:'p',id:myId(),s:mine});
+      if(isHost)for(const [id,s] of states)if(id!==c.peer)send(c,{t:'p',id,s});
+      update();
+    });
+    c.on('data',m=>{
+      if(!m||typeof m!=='object'||m.t!=='p'&&m.t!=='left')return;
+      // the host trusts only the connection's own id; a player can't speak for someone else
+      const id=isHost?c.peer:String(m.id||'');if(!id||id===myId())return;
+      if(m.t==='left'){if(!isHost){states.delete(id);update()}return}
+      states.set(id,m.s&&typeof m.s==='object'?m.s:{});update();
+      if(isHost)bcast({t:'p',id,s:states.get(id)},c.peer);
+    });
+    const gone=()=>{
+      if(!conns.delete(c.peer))return;
+      if(isHost){states.delete(c.peer);bcast({t:'left',id:c.peer})}
+      else{states.clear();aloneText='Lost the connection to the game. Reload to rejoin.'}
+      update();
+    };
+    c.on('close',gone);c.on('error',gone);
+  }
+  me.on('open',()=>{
+    room=net;
+    if(isHost)update();
+    else{say('Joining…');attach(me.connect(PREFIX+code,{reliable:true,serialization:'json'}))}
+  });
+  me.on('connection',c=>{if(isHost)attach(c);else c.close()});
+  me.on('error',e=>{
+    const t=e&&e.type;
+    if(t==='unavailable-id'&&isHost){me.destroy();startNet(true,newCode())}
+    else if(t==='peer-unavailable'){aloneText='No game found for this link. Ask for a fresh link, or remove the # part of the address to start your own game.';update()}
+    else if(t==='network'||t==='server-error'||t==='socket-error')say("Can't reach the connection server right now. Playing alone.");
+  });
+  me.on('disconnected',()=>{try{me.reconnect()}catch(_){}});
+  // presence: merge your state and send it to everyone, at most ~30 times a second
+  const flush=()=>{timer=0;lastTx=performance.now();bcast({t:'p',id:myId(),s:mine})};
+  const net={presence(p){
+    Object.assign(mine,p);
+    const wait=33-(performance.now()-lastTx);
+    if(wait<=0)flush();else if(!timer)timer=setTimeout(flush,wait);
+    return Promise.resolve();
+  }};
+}
+const newCode=()=>Math.random().toString(36).slice(2,8).padEnd(6,'x');
+(async()=>{
+  say('Connecting…');
+  const ok=await loadPeer(['https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js','https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js']);
+  if(!ok){say("Couldn't load the connection library. Playing alone.");return}
+  const h=location.hash.slice(1).toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12);
+  try{startNet(!h,h||newCode())}catch(_){say("Couldn't start the connection. Playing alone.")}
+})();
+
+// readout for checking sound on a phone: add ?debug to the address
+let hc=0;const DBG=/[?&]debug\b/.test(location.search); // ?debug (the # part is the game code)
+let dbgEl=null;
+if(DBG){dbgEl=document.createElement('div');dbgEl.style.cssText='position:fixed;top:0;left:0;padding:10px 12px;color:#9fb0d0;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none;z-index:9';document.body.appendChild(dbgEl)}
+addEventListener('resize',()=>log('resize '+innerWidth+'x'+innerHeight));
+document.addEventListener('fullscreenchange',()=>log('full screen '+(document.fullscreenElement?'on':'off')));
+
+document.addEventListener('visibilitychange',()=>log(document.hidden?'page hidden':'page visible'));
+function dbgShow(){
+  if(!DBG)return;
+  let peak=0;if(watch&&ac&&ac.state==='running'){watch.getFloatTimeDomainData(wbuf);for(const v of wbuf)peak=Math.max(peak,Math.abs(v))}
+  dbgEl.textContent=`sound check\n`+
+    `engine: ${ac?ac.state:'not started'}  ${ac?ac.sampleRate+' Hz':''}\n`+
+    `clock: ${ac?ac.currentTime.toFixed(1)+'s':'-'}  latency: ${ac&&ac.baseLatency!=null?(ac.baseLatency*1000).toFixed(0)+'ms':'-'}\n`+
+    `output level: ${Number.isFinite(peak)?(peak*100).toFixed(1)+'%':'NOT A NUMBER'}\n`+
+    `sound: ${LV.name} (${benchMs==null?'-':benchMs+' ms'})  visuals: ${VL.name} (${visMs==null?'-':visMs+' ms'})\n`+
+    `step-downs: ${stepDowns}\n`+
+    `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
+    `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  // other players' fingers: ease toward their latest position (updates arrive ~30/s)
+  for(const t of remote.values()){
+    const k=Math.min(1,dt*16);t.x+=(t.tx-t.x)*k;t.y+=(t.ty-t.y)*k;
+    if(!t.voice&&ac&&now>=t.retry){t.retry=now+500;if(voicedPeer(t.peer)<NOTES_EACH){t.voice=takeVoice();t.ci=colourOf(t.voice)}}
+  }
+  // glide flung ghosts: decelerate, bounce off edges, fade; release the note when done
+  for(let i=ghosts.length-1;i>=0;i--){
+    const g=ghosts[i];g.age+=dt;
+    const k=Math.exp(-FRICTION*dt);g.vx*=k;g.vy*=k;
+    g.x+=g.vx*dt;g.y+=g.vy*dt;
+    if(g.x<0){g.x=-g.x;g.vx=-g.vx}if(g.x>W){g.x=2*W-g.x;g.vx=-g.vx}
+    if(g.y<0){g.y=-g.y;g.vy=-g.vy}if(g.y>H){g.y=2*H-g.y;g.vy=-g.vy}
+    g.fade=Math.max(0,1-g.age/TRAIL)**1.5;
+    if(g.fade<=0){dropVoice(g.voice);ghosts.splice(i,1)}
+  }
+  // give a touch its note only once it's clearly a hold or a drag, not a tap
+  // each player gets at most NOTES_EACH sounding fingers; extra fingers make silent grey mist
+  for(const t of touches.values())if(t.want&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
+    t.want=false;t.voice=voicedLocal()<NOTES_EACH?takeVoice():null;t.ci=colourOf(t.voice);
+  }
+  monitor(now,dt);enforce();if((++hc&15)===0){checkSound();dbgShow()}
+  tickSound(now,dt);
+  // feed: fizz always while touching, cloud only along movement (ghosts make cloud, no fizz)
+  for(const t of [...allT(),...ghosts]){
+    // no mist until it's clearly not a tap (held past TAP_MS or moved)
+    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
+    const dx=t.x-t.px,dy=t.y-t.py,d=Math.hypot(dx,dy);
+    t.acc+=d;
+    const step=7;
+    if(t.acc>=step){
+      const n=Math.floor(t.acc/step);
+      for(let i=0;i<n;i++){const f=(i+1)/n;puff(t.px+dx*f,t.py+dy*f,dx,dy,t.ci)}
+      t.acc-=n*step;
+    }
+    t.px=t.x;t.py=t.y;
+  }
+
+  cx.globalCompositeOperation='source-over';
+  cx.fillStyle='#000';cx.fillRect(0,0,W,H);
+  cx.globalCompositeOperation='lighter';
+
+  for(let i=cloud.length-1;i>=0;i--){
+    const p=cloud[i];p.age+=dt;
+    const k=p.age<p.hold?1:1-(p.age-p.hold)/p.fade;
+    if(k<=0){cloud.splice(i,1);continue}
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.985;p.vy*=.985;
+    p.vx+=rnd(-.01,.01);p.vy+=rnd(-.01,.01)-.002;
+    p.r+=p.gr*(p.age<p.hold?1:3);
+    const fadeIn=Math.min(p.age/.25,1);
+    cx.globalAlpha=p.a*k*k*fadeIn;
+    const s=p.r*2;cx.drawImage(sprs[p.ci],p.x-p.r,p.y-p.r,s,s);
+  }
+  for(let i=fizz.length-1;i>=0;i--){
+    const p=fizz[i];p.age+=dt;
+    const k=1-p.age/p.life;
+    if(k<=0){fizz.splice(i,1);continue}
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.96;p.vy*=.96;
+    cx.globalAlpha=p.a*k*(.6+Math.random()*.4);
+    const s=p.r*2*(1+(1-k));cx.drawImage(sprs[p.ci],p.x-s/2,p.y-s/2,s,s);
+  }
+  // ripples: two soft rings of faint light spreading over the black; they nudge cloud outward
+  rframe++;
+  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,Math.min(VL.rings,ripples.length<=2?3:ripples.length<=3?2:1));
+  for(let i=ripples.length-1;i>=0;i--){
+    const r=ripples[i];r.age+=dt;
+    const k=1-r.age/r.life;if(k<=0){ripples.splice(i,1);continue}
+    const sp=100+170*r.str,R=r.age*sp;
+    for(const [m,a] of rings){
+      const rr=R*m,w=6+14*r.age*m;if(rr<1)continue;
+      const al=(.06+.16*r.str)*a*k*k;
+      const c=PAL[r.ci].join(',');
+      // light visuals: a plain soft line instead of a gradient ring (much cheaper to draw)
+      if(VQ===0){cx.globalAlpha=1;cx.strokeStyle=`rgba(${c},${al*.7})`;cx.lineWidth=w*.9;cx.beginPath();cx.arc(r.x,r.y,rr,0,Math.PI*2);cx.stroke();continue}
+      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
+      g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(.45,`rgba(${c},${al})`);
+      g.addColorStop(.6,`rgba(${c},${al*.6})`);g.addColorStop(1,`rgba(${c},0)`);
+      cx.globalAlpha=1;cx.fillStyle=g;cx.beginPath();cx.arc(r.x,r.y,rr+w,0,Math.PI*2);
+      if(rr-w>0)cx.arc(r.x,r.y,rr-w,0,Math.PI*2,true);cx.fill();
+    }
+    if(VL.push&&i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
+      const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy);
+      if(d>0&&Math.abs(d-R)<20){const f=.5*r.str*k/d;p.vx+=dx*f;p.vy+=dy*f}
+    }
+  }
+  cx.globalAlpha=1;
+  if(cloud.length>VL.cloud)cloud.splice(0,cloud.length-VL.cloud);
+  sendState();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+checkStart();setTimeout(benchmark,300);
+}
+</script>
+</body>
+</html>

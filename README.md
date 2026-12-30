@@ -6,8 +6,10 @@ A calm touch-and-sound toy for phones. The screen is black; touch it and soft mi
 
 ## Play
 
-- **Mist:** https://gypsycake.github.io/mist/
+- **Start screen:** https://gypsycake.github.io/mist/ (choose Intro, Mist or Mist together)
 - **Guided introduction:** https://gypsycake.github.io/mist/mist_introduction.html
+- **Mist:** https://gypsycake.github.io/mist/mist.html
+- **Mist together (play with others):** https://gypsycake.github.io/mist/mist_together.html
 
 Best on a phone, in Chrome or Safari, with the sound up (or headphones).
 
@@ -22,10 +24,19 @@ Best on a phone, in Chrome or Safari, with the sound up (or headphones).
 - **Flicking a finger off the screen** lets its note glide on and fade.
 - **Tapping** rings a bell and ripples the black; resting fingers on the screen raises the note you tap.
 - **More fingers** add higher notes that always harmonise (up to ten).
+- **Blowing on the phone** brings mist up from the bottom with a wind sound.
+- **Singing while drawing a V** switches on a pan flute that follows your voice and moves the notes into your key; singing while drawing a ^ switches it off.
+- **Tilting the phone** rolls the mist downhill and plays a brass note for each side (two together at the corners).
+
+Mist together has no microphone or tilt features.
 
 ## Files
 
-- `index.html` – Mist
+- `index.html` – start screen
+- `mist.html` – Mist
 - `mist_introduction.html` – step-by-step introduction
+- `mist_together.html` – Mist together (multiplayer)
+- `mist_lite.html` – test page for the sound and visual quality levels
+- `soundtest.html` – sound test page
 
-Each page is a single self-contained HTML file with no external dependencies.
+Each page is a single self-contained HTML file (Mist together loads PeerJS to connect players).

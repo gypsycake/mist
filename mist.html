@@ -200,7 +200,7 @@ let lvlEl=null,lvlT=null;
 //    that dies away over a few seconds.
 //  - Singing or humming (a clear pitch) plays a pan flute on the nearest semitone, and after a steady
 //    note the finger notes shift into that note's key (gliding), so they harmonise with what you sing.
-//    They glide back to A after KEY_RETURN_S without singing.
+//    They stay in that key until the player sings another note.
 //  - Tilting rolls the mist downhill and plays brass: one note for each direction, and the two
 //    neighbouring notes together on the diagonals.
 let keyNode=null,keyCents=0,keySince=0;const KEY_RETURN_S=30;
@@ -213,7 +213,6 @@ let flute=null,wind=null,brass=null,brassIdle=0,fluteOct=null;
 let fluteOn=false;
 function setFlute(on,x,y){
   if(on===fluteOn)return;fluteOn=on;log('singing flute '+(on?'on':'off'));
-  if(!on&&keyCents){keyCents=0;keyNode&&ac&&keyNode.offset.setTargetAtTime(0,ac.currentTime,.6)}
   wipe={on,t0:performance.now()};
 }
 // Full-screen transition when the singing flute is switched on or off:
@@ -259,13 +258,14 @@ const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phon
 // each brass note's glow colour (top, right, bottom, left edge): soft gold, blush, peach, lavender
 const BRASS_COL=[[255,214,150],[255,172,200],[255,186,160],[192,168,255]];
 function senseAudio(){if(micStream)attachMic()} // re-attach after the sound engine is (re)built
+let micDone=false; // true once the microphone question has been answered (either way)
 function startMic(){
   if(micAsked)return;micAsked=true;
-  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){micState='not available';return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){micState='not available';micDone=true;return}
   micState='asking';
   navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}})
-    .then(st=>{micStream=st;micState='on';log('microphone on');attachMic()})
-    .catch(e=>{micState='off ('+(e&&e.name||'refused')+')';log('microphone '+micState)});
+    .then(st=>{micStream=st;micState='on';micDone=true;log('microphone on');attachMic()})
+    .catch(e=>{micState='off ('+(e&&e.name||'refused')+')';micDone=true;log('microphone '+micState)});
 }
 function attachMic(){
   if(!ac||!micStream)return;
@@ -343,7 +343,6 @@ function micTick(now,dt){
       if(fluteOn&&now-singSince>350){let sh=((midi-69)%12+12)%12;if(sh>6)sh-=12;if(sh*100!==keyCents){keyCents=sh*100;keySince=now;keyNode&&keyNode.offset.setTargetAtTime(keyCents,ct,.25);log('singing '+noteName(midi)+': notes move to its key')}}
     }else if(now-lastSing>250)singNote=null;
   }
-  if(keyCents&&now-lastSing>KEY_RETURN_S*1000){keyCents=0;keyNode&&keyNode.offset.setTargetAtTime(0,ct,1);log('notes back to A')}
   // pan flute on the nearest semitone of the sung note, lifted into flute range
   if((fluteOn&&singNote!=null)||flute){
     if(!flute)flute=makeFlute();
@@ -734,7 +733,7 @@ document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)
 // extra wake-up points: these touch events count as permission on Android even when others don't
 for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
 function up(e){
-  unlockAudio();startTilt();startMic();goFull();
+  unlockAudio();startTilt();startMic();if(micDone)goFull();
   const t=touches.get(e.pointerId);
   if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
     const str=tapStrength(t),n=peekNote();strike(n,str);

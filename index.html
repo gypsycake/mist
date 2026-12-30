@@ -654,8 +654,16 @@ function goFull(){
   const d=document,el=d.documentElement;
   if(fsRefused||d.fullscreenElement||d.webkitFullscreenElement)return;
   const f=el.requestFullscreen||el.webkitRequestFullscreen;if(!f){fsRefused=true;return}
-  try{const p=f.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{fsRefused=true})}catch(_){fsRefused=true}
+  try{const p=f.call(el,{navigationUI:'hide'});p&&p.then&&p.then(lockOrientation,()=>{fsRefused=true})}catch(_){fsRefused=true}
 }
+// Keep the screen from rotating when the phone is tilted: lock it to the way it's held now.
+// Browsers only allow this in full screen (Android Chrome); where it isn't supported (iPhone) it's ignored.
+function lockOrientation(){
+  const o=screen.orientation;if(!o||!o.lock)return;
+  const want=(o.type||'portrait-primary').startsWith('landscape')?'landscape':'portrait';
+  try{const p=o.lock(want);p&&p.then&&p.then(()=>log('screen rotation locked ('+want+')'),e=>log('rotation lock refused: '+(e&&e.name||e)))}catch(_){}
+}
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)lockOrientation()});
 // extra wake-up points: these touch events count as permission on Android even when others don't
 for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
 function up(e){

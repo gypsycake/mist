@@ -207,7 +207,7 @@ let keyNode=null,keyCents=0,keySince=0;const KEY_RETURN_S=30;
 let micStream=null,micSrc=null,micAn=null,micBuf=null,micAsked=false,micState='not asked';
 let mLevel=0,mPitch=0,mConf=0,blowEnv=0,singNote=null,singSince=0,lastSing=0;
 let flute=null,wind=null,brass=null,brassIdle=0;
-const MIC_SING_RMS=.012,MIC_SING_CONF=.82,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
+const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
 // brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
 const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
 const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phone
@@ -228,23 +228,31 @@ function attachMic(){
   catch(e){log('microphone could not connect')}
   // never connected to the speakers: the microphone is only listened to, not played
 }
-// pitch: autocorrelation on a half-rate copy of the last 2048 samples (cheap enough for slow phones)
-const half=new Float32Array(1024);
+// pitch: McLeod's method on a half-rate copy of the last 2048 samples (cheap enough for slow phones).
+// Window of 600 samples and lags up to 60 Hz, so low hums and low singing voices are picked up;
+// the first strong repeat is taken, which avoids hearing a low note an octave too high.
+const half=new Float32Array(1024),PITCH_LO=60,PITCH_HI=1000,WINN=600;
 function detectPitch(){
   micAn.getFloatTimeDomainData(micBuf);
   let rms=0;for(let i=0;i<1024;i++){const v=(micBuf[2*i]+micBuf[2*i+1])/2;half[i]=v;rms+=v*v}
   rms=Math.sqrt(rms/1024);
-  const sr=ac.sampleRate/2,lo=Math.floor(sr/1000),hi=Math.min(511,Math.floor(sr/80));
-  let best=0,bl=0,e0=0;for(let i=0;i<512;i++)e0+=half[i]*half[i];
-  let prev=1,dipped=false;
+  const sr=ac.sampleRate/2,lo=Math.max(2,Math.floor(sr/PITCH_HI)),hi=Math.min(1024-WINN-1,Math.floor(sr/PITCH_LO));
+  const nsdf=new Float32Array(hi+2);
+  for(let l=lo;l<=hi+1;l++){let c=0,m=0;for(let i=0;i<WINN;i++){const a=half[i],b=half[i+l];c+=a*b;m+=a*a+b*b}nsdf[l]=m>0?2*c/m:0}
+  // peaks between positive-going and negative-going zero crossings
+  const peaks=[];let inPos=false,bl=0,bv=0;
   for(let l=lo;l<=hi;l++){
-    let c=0,e1=0;for(let i=0;i<512;i++){c+=half[i]*half[i+l];e1+=half[i+l]*half[i+l]}
-    const r=c/Math.sqrt(e0*e1+1e-12);
-    if(r<prev&&!dipped&&r<.3)dipped=true;
-    if(dipped&&r>best){best=r;bl=l}
-    prev=r;
+    const v=nsdf[l];
+    if(v>0&&!inPos){inPos=true;bv=v;bl=l}else if(inPos&&v>bv){bv=v;bl=l}
+    if(inPos&&v<=0){if(bl>lo)peaks.push([bl,bv]);inPos=false}
   }
-  return {rms,conf:best,pitch:bl?sr/bl:0};
+  if(inPos&&bl>lo)peaks.push([bl,bv]);
+  if(!peaks.length)return {rms,conf:0,pitch:0};
+  const top=Math.max(...peaks.map(p=>p[1]));
+  const [l,v]=peaks.find(p=>p[1]>=.88*top);
+  // smooth the lag between its neighbours for a finer pitch
+  const y0=nsdf[l-1],y1=nsdf[l],y2=nsdf[l+1],d=(y0-2*y1+y2)?(y0-y2)/(2*(y0-2*y1+y2)):0;
+  return {rms,conf:v,pitch:sr/(l+Math.max(-1,Math.min(1,d)))};
 }
 function makeFlute(){
   const o=ac.createOscillator(),o2=ac.createOscillator(),g=ac.createGain(),h=ac.createGain();
@@ -276,7 +284,7 @@ function micTick(now,dt){
   // listen ~20 times a second
   if(micAn&&now-micT>50){
     micT=now;const r=detectPitch();mLevel=r.rms;mConf=r.conf;mPitch=r.pitch;
-    const singing=r.rms>MIC_SING_RMS&&r.conf>MIC_SING_CONF&&r.pitch>70;
+    const singing=r.rms>MIC_SING_RMS&&r.conf>MIC_SING_CONF&&r.pitch>PITCH_LO;
     const blowing=r.rms>MIC_BLOW_RMS&&r.conf<MIC_BLOW_CONF;
     // blowing: quick to rise, slow to die away
     const bt=blowing?Math.min(1,(r.rms-MIC_BLOW_RMS)/.15+.3):0;
@@ -293,7 +301,7 @@ function micTick(now,dt){
   // pan flute on the nearest semitone of the sung note, lifted into flute range
   if(singNote!=null||flute){
     if(!flute)flute=makeFlute();
-    if(singNote!=null){let f=440*2**((singNote-69)/12);while(f<300)f*=2;while(f>1500)f/=2;
+    if(singNote!=null){let f=440*2**((singNote-69)/12);while(f<190)f*=2;while(f>1500)f/=2; // low voices: one octave up, not two
       for(const p of [flute.o.frequency,flute.o2.frequency])p.setTargetAtTime(p===flute.o2.frequency?f*2:f,ct,.04);
       flute.bp.frequency.setTargetAtTime(f,ct,.04);
       setP(flute.g.gain,Math.min(1,(mLevel-MIC_SING_RMS)*14+.25)*.13,.08,ct);
@@ -792,7 +800,7 @@ function frame(now){
   // brass glow: a soft coloured light from the edge whose note is playing, throbbing gently;
   // it reaches further in and glows stronger the louder that note is
   if(brass||brassW.some(w=>w>.01)){
-    const th=.75+.25*Math.sin(now/1000*2*Math.PI*1.2);
+    const th=.88+.12*Math.sin(now/1000*2*Math.PI*.24);
     for(let i=0;i<4;i++){const w=brassW[i];if(w<.01)continue;
       const c=BRASS_COL[i].join(','),reach=(i%2?W:H)*(.06+.3*w),al=(.05+.17*w)*th;
       let g;if(i===0)g=cx.createLinearGradient(0,0,0,reach);else if(i===2)g=cx.createLinearGradient(0,H,0,H-reach);

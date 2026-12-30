@@ -252,7 +252,7 @@ function shapeOf(path){
   if(mid(iMin)&&sy-y0>h*.6&&ey-y0>h*.6&&(sx-path[iMin][0])*(ex-path[iMin][0])<0)return '^';
   return null;
 }
-const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_RMS=.022,MIC_BLOW_CONF=.5;
+const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
 // brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
 const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
 const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phone
@@ -333,7 +333,7 @@ function micTick(now,dt){
     const blowing=r.rms>MIC_BLOW_RMS&&r.conf<MIC_BLOW_CONF;
     // blowing: quick to rise, slow to die away
     // breath strength follows how hard you blow, smoothly from a soft breath (near 0) up to full (1)
-    const bt=blowing?Math.min(1,(r.rms-MIC_BLOW_RMS)/.25):0;
+    const bt=blowing?Math.min(1,(r.rms-MIC_BLOW_RMS)/.3):0;
     blowEnv=bt>blowEnv?blowEnv+(bt-blowEnv)*.35:blowEnv*.955;
     if(singing){
       const midi=Math.round(69+12*Math.log2(r.pitch/440));
@@ -358,7 +358,7 @@ f*=2**fluteOct;f=Math.min(f,4200);
     }else{setP(flute.g.gain,0,.25,ct);if(now-lastSing>600)fluteOct=null} // a pause starts a new phrase
   }
   // wind
-  if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,.13*Math.pow(blowEnv,1.6),.12,ct);setP(wind.bp.frequency,350+1400*blowEnv,.2,ct)}
+  if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,.09*Math.pow(blowEnv,1.8),.12,ct);setP(wind.bp.frequency,350+1400*blowEnv,.2,ct)}
   // brass from tilt: one note per direction, blended on the diagonals
   const ws=[Math.max(0,-brY),Math.max(0,brX),Math.max(0,brY),Math.max(0,-brX)];
   for(let i=0;i<4;i++)brassW[i]+=(ws[i]-brassW[i])*Math.min(1,dt*4); // smoothed, for the glow

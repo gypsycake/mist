@@ -214,8 +214,30 @@ let fluteOn=false;
 function setFlute(on,x,y){
   if(on===fluteOn)return;fluteOn=on;log('singing flute '+(on?'on':'off'));
   if(!on&&keyCents){keyCents=0;keyNode&&ac&&keyNode.offset.setTargetAtTime(0,ac.currentTime,.6)}
-  // a soft confirmation ring where the shape was drawn: mint for on, grey for off
-  ripples.push({x,y,ci:on?6:NONE,age:0,str:.7,life:2.6});
+  wipe={on,t0:performance.now()};
+}
+// Full-screen transition when the singing flute is switched on or off:
+//  on:  a white glow grows from the centre to fill the screen (0.9 s), stays white for 2 s, then fades (1.5 s)
+//  off: white closes in from the edges (0.9 s), then straight away black closes in from the edges (0.9 s)
+let wipe=null;
+const WIPE_GROW=.9,WIPE_HOLD=2,WIPE_FADE=1.5,WIPE_EDGE=.9,SOFT=90;
+function drawWipe(now){
+  if(!wipe)return;
+  const t=(now-wipe.t0)/1000,cxw=W/2,cyw=H/2,R=Math.hypot(W,H)/2+SOFT,ease=u=>u<.5?2*u*u:1-2*(1-u)**2;
+  cx.globalCompositeOperation='source-over';cx.globalAlpha=1;
+  // colour c filling everything outside a hole of radius r (soft edge), i.e. closing in from the edges
+  const edgeIn=(c,r)=>{const g=cx.createRadialGradient(cxw,cyw,Math.max(0,r),cxw,cyw,Math.max(0,r)+SOFT);g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(1,`rgba(${c},1)`);cx.fillStyle=g;cx.fillRect(0,0,W,H)};
+  if(wipe.on){
+    if(t<WIPE_GROW){const r=ease(t/WIPE_GROW)*R,g=cx.createRadialGradient(cxw,cyw,0,cxw,cyw,r+SOFT);
+      g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(r/(r+SOFT),'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=g;cx.fillRect(0,0,W,H)}
+    else if(t<WIPE_GROW+WIPE_HOLD){cx.fillStyle='#fff';cx.fillRect(0,0,W,H)}
+    else if(t<WIPE_GROW+WIPE_HOLD+WIPE_FADE){cx.globalAlpha=1-ease((t-WIPE_GROW-WIPE_HOLD)/WIPE_FADE);cx.fillStyle='#fff';cx.fillRect(0,0,W,H);cx.globalAlpha=1}
+    else wipe=null;
+  }else{
+    if(t<WIPE_EDGE)edgeIn('255,255,255',(1-ease(t/WIPE_EDGE))*R);
+    else if(t<WIPE_EDGE*2){cx.fillStyle='#fff';cx.fillRect(0,0,W,H);edgeIn('0,0,0',(1-ease((t-WIPE_EDGE)/WIPE_EDGE))*R)}
+    else{wipe=null;cloud.length=0;fizz.length=0} // back to a clean black screen
+  }
 }
 // recognise a V (down then up) or ^ (up then down) drawn with one finger
 function shapeOf(path){
@@ -868,6 +890,7 @@ function frame(now){
   }
   cx.globalAlpha=1;
   if(cloud.length>VL.cloud)cloud.splice(0,cloud.length-VL.cloud);
+  drawWipe(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

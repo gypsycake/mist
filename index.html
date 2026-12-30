@@ -206,7 +206,7 @@ let lvlEl=null,lvlT=null;
 let keyNode=null,keyCents=0,keySince=0;const KEY_RETURN_S=30;
 let micStream=null,micSrc=null,micAn=null,micBuf=null,micAsked=false,micState='not asked';
 let mLevel=0,mPitch=0,mConf=0,blowEnv=0,singNote=null,singSince=0,lastSing=0;
-let flute=null,wind=null,brass=null,brassIdle=0;
+let flute=null,wind=null,brass=null,brassIdle=0,fluteOct=null;
 const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
 // brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
 const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
@@ -231,7 +231,7 @@ function attachMic(){
 // pitch: McLeod's method on a half-rate copy of the last 2048 samples (cheap enough for slow phones).
 // Window of 600 samples and lags up to 60 Hz, so low hums and low singing voices are picked up;
 // the first strong repeat is taken, which avoids hearing a low note an octave too high.
-const half=new Float32Array(1024),PITCH_LO=60,PITCH_HI=1000,WINN=600;
+const half=new Float32Array(1024),PITCH_LO=60,PITCH_HI=2000,WINN=600;
 function detectPitch(){
   micAn.getFloatTimeDomainData(micBuf);
   let rms=0;for(let i=0;i<1024;i++){const v=(micBuf[2*i]+micBuf[2*i+1])/2;half[i]=v;rms+=v*v}
@@ -301,11 +301,15 @@ function micTick(now,dt){
   // pan flute on the nearest semitone of the sung note, lifted into flute range
   if(singNote!=null||flute){
     if(!flute)flute=makeFlute();
-    if(singNote!=null){let f=440*2**((singNote-69)/12);while(f<190)f*=2;while(f>1500)f/=2; // low voices: one octave up, not two
+    if(singNote!=null){// the flute keeps one octave lift for a whole phrase (chosen when you start singing), so it follows
+// your voice up and down smoothly instead of jumping an octave at a boundary
+let f=440*2**((singNote-69)/12);
+if(fluteOct===null){fluteOct=0;while(f*2**fluteOct<190)fluteOct++}
+f*=2**fluteOct;f=Math.min(f,4200);
       for(const p of [flute.o.frequency,flute.o2.frequency])p.setTargetAtTime(p===flute.o2.frequency?f*2:f,ct,.04);
       flute.bp.frequency.setTargetAtTime(f,ct,.04);
       setP(flute.g.gain,Math.min(1,(mLevel-MIC_SING_RMS)*14+.25)*.13,.08,ct);
-    }else setP(flute.g.gain,0,.25,ct);
+    }else{setP(flute.g.gain,0,.25,ct);if(now-lastSing>600)fluteOct=null} // a pause starts a new phrase
   }
   // wind
   if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,blowEnv*.12,.12,ct);setP(wind.bp.frequency,500+900*blowEnv,.2,ct)}

@@ -1,5 +1,7 @@
 # Mist
 
+*Produced by gypsycake using Claude Opus 5.5, 30 December 2026.*
+
 A calm touch-and-sound toy for phones. The screen is black; touch it and soft mist fizzes around your finger, drag and you leave coloured trails of cloud, and every finger plays its own gentle note.
 
 ## Play

@@ -358,7 +358,7 @@ f*=2**fluteOct;f=Math.min(f,4200);
     }else{setP(flute.g.gain,0,.25,ct);if(now-lastSing>600)fluteOct=null} // a pause starts a new phrase
   }
   // wind
-  if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,.05*Math.pow(blowEnv,1.8)*(1+3*blowEnv*blowEnv),.12,ct);setP(wind.bp.frequency,350+1400*blowEnv,.2,ct)}
+  if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,.05*Math.pow(blowEnv,1.8)*(1+7*blowEnv*blowEnv),.12,ct);setP(wind.bp.frequency,350+1400*blowEnv,.2,ct)}
   // brass from tilt: one note per direction, blended on the diagonals
   const ws=[Math.max(0,-brY),Math.max(0,brX),Math.max(0,brY),Math.max(0,-brX)];
   for(let i=0;i<4;i++)brassW[i]+=(ws[i]-brassW[i])*Math.min(1,dt*4); // smoothed, for the glow

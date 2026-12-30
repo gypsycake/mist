@@ -34,7 +34,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
  addEventListener('pointerdown',()=>{if(tip&&!tip.hidden){tip.style.opacity=0;setTimeout(()=>tip.hidden=true,1000)}},{once:true});}
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
 let W=0,H=0,dpr=1;
-function size(){dpr=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+function size(){dpr=Math.min(window.devicePixelRatio||1,VL?VL.dpr:1.5);W=Math.max(1,innerWidth||document.documentElement.clientWidth||1);H=Math.max(1,innerHeight||document.documentElement.clientHeight||1);cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
 size();addEventListener('resize',size);
 
 // colour per tone: soft night-sky pastels that glow well on black and blend gently when they overlap.
@@ -109,7 +109,98 @@ const BR_LO=1.1,BR_HI=14,CEIL=.85;
 // Anti-crackle: bigger audio buffer, root kept out of hard clipping, one LFO per voice,
 // parameter updates only when they change by >1%, at most MAX_EXTRA extra finger voices.
 const MAX_EXTRA=9;
+// ---- quality levels --------------------------------------------------------------
+// A quick check runs when the page loads (a faint border shows while it runs):
+//  - sound: renders 1 s of Mist-like sound into memory as fast as the phone can, and times it
+//  - visuals: draws a few frames of heavy mist off screen, and times them
+// Each gets its own level: full, medium or light. While playing, if the sound falls behind twice
+// in a row the sound steps down a level; if the screen keeps stalling, the visuals step down.
+const LEVELS=[
+  {name:'light',rev:'echo',over:'none',extra:3,
+   root:[[55,.35],[110,.7],[164.8,.25],[329.6,.08],[660,.04]],rootSpread:[[82.41,.3],[329.63,.12]],
+   voice:[[1,.6],[2,.25],[3,.12]],vspread:[[1.5,.3]]},
+  {name:'medium',rev:'short',over:'none',extra:5,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.25],[220.5,.12],[329.6,.07],[440,.06],[660,.035],[880,.025]],rootSpread:[[82.41,.3],[246.94,.14],[440,.08]],
+   voice:[[1,.5],[1,.3,4],[2,.2],[3,.13],[4,.09]],vspread:[[.5,.3],[1.5,.22]]},
+  {name:'full',rev:'full',over:'2x',extra:9,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.06],[550,.045],[660,.035],[880,.025],[1100,.015]],
+   rootSpread:[[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]],
+   voice:[[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]],vspread:[[.5,.3],[1.5,.22],[2,.18]]}
+];
+// cut-offs for the sound check: seconds of work per second of sound
+const FULL_BELOW=.2,MEDIUM_BELOW=.5;
+// visual levels: drawing sharpness, how much mist is kept, fizz per frame, ripple rings, ripple push
+const VLEVELS=[
+  {name:'light',dpr:1,cloud:700,fizz:1,rings:1,push:false,maxRip:3},
+  {name:'medium',dpr:1.5,cloud:1500,fizz:2,rings:2,push:true,maxRip:4},
+  {name:'full',dpr:2,cloud:2500,fizz:3,rings:3,push:true,maxRip:5}];
+// cut-offs for the visual check: milliseconds to draw one heavy frame
+const VFULL_BELOW=20,VMEDIUM_BELOW=50;
+var VQ=1,VL=VLEVELS[1];let vWhy='check running',visMs=null,vRun=0,checks=0;
+var Q=1,LV=LEVELS[1];let qWhy='check running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
+function choose(q,why){
+  q=Math.max(0,Math.min(2,q));const changed=q!==Q;Q=q;LV=LEVELS[q];qWhy=why;log('sound: '+LV.name+' ('+why+')');
+  showLevel();
+  if(changed&&ac)rebuildSound('switching to '+LV.name+' quality');
+}
+function chooseVisual(q,why){
+  q=Math.max(0,Math.min(2,q));VQ=q;VL=VLEVELS[q];vWhy=why;log('visuals: '+VL.name+' ('+why+')');
+  size();showLevel();
+}
+// time a few frames of heavy mist drawn off screen at full sharpness
+function visualCheck(){
+  try{
+    const c=document.createElement('canvas'),w=Math.min(W*2,1600),h=Math.min(H*2,3200);c.width=w;c.height=h;
+    const x=c.getContext('2d');x.globalCompositeOperation='lighter';
+    const t0=performance.now();
+    for(let f=0;f<4;f++){x.fillStyle='#000';x.globalCompositeOperation='source-over';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+      for(let i=0;i<900;i++){const r=20+(i%40);x.globalAlpha=.12;x.drawImage(sprs[i%sprs.length],(i*97)%w-r,(i*53)%h-r,r*2,r*2)}}
+    x.getImageData(0,0,1,1); // make sure the drawing has actually happened before stopping the clock
+    const ms=(performance.now()-t0)/4;visMs=Math.round(ms*10)/10;
+    chooseVisual(ms<VFULL_BELOW?2:ms<VMEDIUM_BELOW?1:0,'one heavy frame took '+visMs+' ms');
+  }catch(e){chooseVisual(1,'visual check failed')}
+  checkDone();
+}
+// faint border around the screen while the checks run
+let border=null;
+function checkStart(){
+  border=document.createElement('div');
+  border.style.cssText='position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s;z-index:5';
+  document.body.appendChild(border);requestAnimationFrame(()=>border.style.opacity=1);
+}
+function checkDone(){if(++checks>=2&&border){const b=border;setTimeout(()=>{b.style.opacity=0;setTimeout(()=>b.remove(),600)},300)}}
+function benchmark(){
+  const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!OAC){choose(1,'no sound check available');checkDone();visualCheck();return}
+  let oc;try{oc=new OAC(2,48000,48000)}catch(e){choose(1,'sound check could not start');checkDone();visualCheck();return}
+  // the work of the full level: drone, three finger notes, reverb, limiter and overtone stages
+  const sum=oc.createGain();sum.gain.value=.05;
+  const n=LEVELS[2].root.length+LEVELS[2].rootSpread.length+3*(LEVELS[2].voice.length+LEVELS[2].vspread.length);
+  for(let i=0;i<n;i++){const o=oc.createOscillator();o.frequency.value=110+i*37;o.connect(sum);o.start()}
+  const mk=over=>{const w=oc.createWaveShaper(),c=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/511.5-1;c[i]=Math.tanh(2*x)}w.curve=c;w.oversample=over;return w};
+  const sh=mk('2x'),rev=oc.createConvolver(),ln=48000*2.5,ib=oc.createBuffer(2,ln,48000);
+  for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<ln;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/ln,2.5)}
+  rev.buffer=ib;const lim=oc.createDynamicsCompressor(),cap=mk('2x');
+  sum.connect(sh);sh.connect(rev);sh.connect(lim);rev.connect(lim);lim.connect(cap);cap.connect(oc.destination);
+  const t0=performance.now();
+  const done=()=>{const ms=performance.now()-t0,load=ms/1000;benchMs=Math.round(ms);
+    let q=load<FULL_BELOW?2:load<MEDIUM_BELOW?1:0;
+    if(navigator.deviceMemory&&navigator.deviceMemory<=2)q=Math.min(q,1);
+    choose(q,'1 s of sound took '+benchMs+' ms');checkDone();setTimeout(visualCheck,30)};
+  try{const p=oc.startRendering();if(p&&p.then)p.then(done,()=>{choose(1,'sound check failed');checkDone();visualCheck()});else oc.oncomplete=done}
+  catch(e){choose(1,'sound check failed');checkDone();visualCheck()}
+}
+// small label so you can see which level was picked (fades after a few seconds)
+let lvlEl=null,lvlT=null;
+const SHOW_LEVEL=location.hash==='#debug'||/mist_lite/.test(location.pathname);
+function showLevel(){
+  if(!SHOW_LEVEL)return;
+  if(!lvlEl){lvlEl=document.createElement('div');lvlEl.style.cssText='position:fixed;left:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));color:#9fb0d0;font:13px/1.4 system-ui,sans-serif;opacity:0;transition:opacity 1s;pointer-events:none';document.body.appendChild(lvlEl)}
+  lvlEl.textContent='sound: '+LV.name+' \u00b7 visuals: '+VL.name;lvlEl.style.opacity=.75;
+  clearTimeout(lvlT);lvlT=setTimeout(()=>lvlEl.style.opacity=0,7000);
+}
 function setP(p,v,tc,ct){
+  if(!Number.isFinite(v)||!Number.isFinite(ct))return;
   if(p._v!==undefined&&Math.abs(v-p._v)<=Math.abs(p._v)*.01+1e-5)return;
   p._v=v;p.setTargetAtTime(v,ct,tc);
 }
@@ -119,15 +210,41 @@ function impulse(sec){
   for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5)}
   return b;
 }
+// ---- sound health ---------------------------------------------------------------
+// The output is checked a few times a second. If it has turned into not-a-number (which leaves
+// Chrome silent for good), the whole sound engine is thrown away and rebuilt.
+let watch=null,wbuf=new Float32Array(256),resets=0;const dlog=[];
+function log(m){const t=(performance.now()/1000).toFixed(1);dlog.push(t+'s  '+m);if(dlog.length>8)dlog.shift()}
+function checkSound(){
+  if(!ac||!watch||ac.state!=='running')return;
+  watch.getFloatTimeDomainData(wbuf);
+  for(let i=0;i<wbuf.length;i++)if(!Number.isFinite(wbuf[i])){rebuildSound();return}
+}
+function rebuildSound(why){
+  resets++;log(why||'sound broke (not a number), rebuilding');
+  const old=ac;ac=null;root=null;master=null;air=null;watch=null;nb=null;
+  sounds.clear();used.clear();ghosts.length=0;
+  for(const t of touches.values()){t.voice=null;t.want=true}
+  try{old.close()}catch(_){}
+  // start timing afresh with the new engine (the old one's clock no longer applies)
+  monW=0;warm=0;badRun=0;frames=slow=0;
+  initAudio();unlockAudio();
+}
 function initAudio(){
   if(ac){ac.resume&&ac.resume();return}
   const AC=window.AudioContext||window.webkitAudioContext;
   try{ac=new AC({latencyHint:'playback'})}catch(e){try{ac=new AC()}catch(_){ac=null;return}}
   master=ac.createGain();master.gain.value=1;
   const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=9000;lp.Q.value=.3;
-  const rev=ac.createConvolver();rev.buffer=impulse(2.5);
   const dry=ac.createGain();dry.gain.value=.5;const wet=ac.createGain();wet.gain.value=.7;
-  master.connect(lp);lp.connect(dry);lp.connect(rev);rev.connect(wet);
+  master.connect(lp);lp.connect(dry);
+  if(LV.rev==='echo'){
+    // cheap echo: two filtered feedback delays instead of a reverb
+    for(const [dt,fb] of [[.071,.3],[.113,.3],[.167,.28],[.229,.26]]){
+      const d=ac.createDelay(1);d.delayTime.value=dt;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
+      const g=ac.createGain();g.gain.value=fb;const o=ac.createGain();o.gain.value=.55;lp.connect(d);d.connect(f);f.connect(g);g.connect(d);f.connect(o);o.connect(wet);
+    }
+  }else{const rev=ac.createConvolver();rev.buffer=impulse(LV.rev==='full'?2.5:1.2);lp.connect(rev);rev.connect(wet)}
   // output: drive, limiter, then a hard ceiling. The final shaper's curve ends at +-CEIL,
   // so the signal can never exceed CEIL of full scale, whatever goes in (no clipping crackle).
   const drive=ac.createGain();drive.gain.value=1.3;
@@ -135,8 +252,11 @@ function initAudio(){
   lim.threshold.value=-6;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.005;lim.release.value=.3;
   const cap=ac.createWaveShaper(),cc=new Float32Array(2048);
   for(let i=0;i<2048;i++){const x=i/1023.5-1;cc[i]=CEIL*Math.tanh(1.6*x)/Math.tanh(1.6)}
-  cap.curve=cc;cap.oversample='2x';
+  cap.curve=cc;cap.oversample=LV.over;
   dry.connect(drive);wet.connect(drive);drive.connect(lim);lim.connect(cap);cap.connect(ac.destination);
+  watch=ac.createAnalyser();watch.fftSize=256;cap.connect(watch);
+  ac.onstatechange=()=>log('sound '+ac.state);
+  try{if(ac.renderCapacity){ac.renderCapacity.addEventListener('update',e=>{if(e.underrunRatio>.01||e.averageLoad>.85)rcBad=true});ac.renderCapacity.start({updateInterval:1})}}catch(_){}log('sound engine started, '+ac.sampleRate+' Hz');
   // white-noise buffer for the shush
   nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
   {const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
@@ -145,19 +265,15 @@ function initAudio(){
   // gentle saturation adds overtones so the low root is audible on small phone speakers
   const sh=ac.createWaveShaper(),cv2=new Float32Array(1024);
   for(let i=0;i<1024;i++){const x=i/511.5-1;cv2[i]=Math.tanh(2.2*x)/Math.tanh(2.2)}
-  sh.curve=cv2;sh.oversample='2x';
+  sh.curve=cv2;sh.oversample=LV.over;
   // pre/post gains keep the shaper's input under +-0.7 so it saturates softly and never hard-clips
   const pre=ac.createGain();pre.gain.value=.45;const post=ac.createGain();post.gain.value=1.1;
   const rf=lpf(600),rf2=lpf(600);
   rg.connect(pre);pre.connect(sh);sh.connect(post);post.connect(rf);rf.connect(rf2);rf2.connect(master);
   const rl=lfo(.05,.2,[]);
   const rc=ac.createGain(),rs=ac.createGain();rs.gain.value=0;rc.connect(rg);rs.connect(rg);
-  // core cluster: close unison pairs (detune in cents)
-  [[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.06],[550,.045],[660,.035],[880,.025],[1100,.015]]
-    .forEach(([f,g,d])=>osc(f,g,d,rc,[],rl));
-  // spread tones: E2, B3, E4, A4 - fanned out but in key
-  [[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]].forEach(([f,g])=>osc(f,g,0,rs,[],rl));
-  root={root:true,g:rg,cg:rc,sg:rs,filt:rf,filt2:rf2,vib:rl,base:.9,busy:false,f:110,fc:110};
+  // the drone's tones only run while a finger is using it (see rootOn / rootOff)
+  root={root:true,g:rg,cg:rc,sg:rs,filt:rf,filt2:rf2,vib:rl,base:.9,busy:false,f:110,fc:110,osc:[],live:false,offT:null};
   // faint airy breath
   const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;
   const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=380;bp.Q.value=1.1;
@@ -189,7 +305,7 @@ function osc(f,g,det,dest,nodes,l){
 // it creeps back up.
 const BUDGET_MAX=150,BUDGET_MIN=31,COST_ROOT=18,COST_VOICE=13,COST_STRIKE=4;
 const sounds=new Set();let budget=BUDGET_MAX;
-function costNow(){let c=ac?COST_ROOT:0;for(const r of sounds)c+=r.cost;return c}
+function costNow(){let c=ac&&root&&root.live?COST_ROOT:0;for(const r of sounds)c+=r.cost;return c}
 function kill(r){
   sounds.delete(r);
   if(r.kind==='strike'){r.stop();return}
@@ -212,15 +328,31 @@ function monitor(now,dt){
   if(now-monW<2000)return;
   if(warm<1){warm++;monA=ac.currentTime;monW=now;frames=slow=0;return}
   const ratio=(ac.currentTime-monA)/((now-monW)/1000);
-  const bad=ratio<.93||slow/frames>.25;
-  if(bad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0}
-  else if((healthy+=2)>=6){budget=Math.min(BUDGET_MAX,budget+13);healthy=4}
+  const soundBad=ratio<.95||rcBad,visBad=slow/frames>.2;rcBad=false;
+  // screen stalling: lighten the visuals first
+  if(visBad){log('screen stalling ('+Math.round(slow/frames*100)+'% slow frames)');
+    if(++vRun>=2&&VQ>0){vRun=0;stepDowns++;chooseVisual(VQ-1,'stepped down while playing')}}else vRun=0;
+  if(soundBad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0;
+    log('sound falling behind (clock '+(ratio*100).toFixed(0)+'%)');
+    if(++badRun>=2&&Q>0){badRun=0;stepDowns++;choose(Q-1,'stepped down while playing');return}}
+  else{badRun=0;if((healthy+=2)>=6){budget=Math.min(BUDGET_MAX,budget+13);healthy=4}}
   monA=ac.currentTime;monW=now;frames=slow=0;
+}
+// start the drone's tones when a finger takes the drone; stop them a little after it's released
+function rootOn(){
+  clearTimeout(root.offT);if(root.live)return;
+  LV.root.forEach(([f,g,d])=>osc(f,g,d,root.cg,root.osc,root.vib));
+  LV.rootSpread.forEach(([f,g])=>osc(f,g,0,root.sg,root.osc,root.vib));
+  root.live=true;
+}
+function rootOff(){
+  const r=root;clearTimeout(r.offT);
+  r.offT=setTimeout(()=>{if(r.busy)return;r.osc.forEach(o=>{try{o.stop()}catch(_){}});r.osc=[];r.live=false},2600);
 }
 function takeVoice(){
   if(!ac)return null;
-  if(!root.busy){root.busy=true;return root}
-  if(used.size>=MAX_EXTRA)return null;
+  if(!root.busy){root.busy=true;rootOn();return root}
+  if(used.size>=Math.min(MAX_EXTRA,LV.extra))return null;
   let s=1;while(used.has(s))s++;used.add(s);
   const f=TONES[(s-1)%TONES.length]*(s>TONES.length?2:1);
   const g=ac.createGain();g.gain.value=0;
@@ -229,9 +361,9 @@ function takeVoice(){
   const nodes=[],cg=ac.createGain(),sg=ac.createGain();sg.gain.value=0;cg.connect(g);sg.connect(g);
   const vl=lfo(.15,.35,nodes);
   // fundamental cluster plus overtone series 2..8 (about 1/n falloff) for the filter to sweep
-  [[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]].forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
+  LV.voice.forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
   // spread: octave below, fifth above, octave above
-  [[.5,.3],[1.5,.22],[2,.18]].forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
+  LV.vspread.forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
   const v={s,g,cg,sg,filt:vf,filt2:vf2,vib:vl,nodes,base:.12,f,fc:f};
   v.rec={kind:'voice',tier:3,cost:COST_VOICE,t:performance.now(),voice:v};sounds.add(v.rec);
   return v;
@@ -239,12 +371,15 @@ function takeVoice(){
 // tap: soft mallet strike, quick attack and ~1 s ring, a little inharmonic shimmer
 function strike(v,str){
   if(!v||!ac)return;
-  const t=ac.currentTime,f=v.root?220:v.f,amp=(v.root?.16:.11)*Math.pow(10,-38*(1-str)/20);
+  str=Number.isFinite(str)?Math.min(1,Math.max(0,str)):.5;
+  // Bells are pitched and voiced to carry on small phone speakers: the first finger's bell is A4 (440 Hz),
+  // with brighter overtones. Soft taps (bottom left) are 24 dB down: clearly quieter but still audible.
+  const t=ac.currentTime,f=v.root?440:v.f,amp=(v.root?.2:.16)*Math.pow(10,-24*(1-str)/20);
   const g=ac.createGain();g.connect(master);
   g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);
   g.gain.exponentialRampToValueAtTime(.0005,t+1.4);
   const os=[];
-  [[1,1],[2,.25],[2.76,.08],[v.root?.5:4,.06]].forEach(([m,a])=>{
+  [[1,1],[2,.35],[3,.15],[4.2,.08],[v.root?.5:5.4,.06]].forEach(([m,a])=>{
     const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
     og.gain.setValueAtTime(a,t);og.gain.exponentialRampToValueAtTime(a*.01,t+(m>1.5?.5:1.4));
     o.connect(og);og.connect(g);o.start(t);o.stop(t+1.5);os.push(o);
@@ -263,7 +398,7 @@ function strike(v,str){
 function dropVoice(v,fast){
   if(!v)return;
   const t=ac.currentTime;v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,fast?.1:.35);v.g.gain._v=0;
-  if(v.root){v.busy=false;return}
+  if(v.root){v.busy=false;rootOff();return}
   used.delete(v.s);
   if(sounds.has(v.rec)){v.rec.tier=1;v.rec.t=performance.now()}
   clearTimeout(v.timer);
@@ -360,18 +495,34 @@ function move(e){
 // full screen: browsers only allow it right after a tap is lifted, so try on every lift
 // while not already full screen (refusals, e.g. on iPhone, are ignored). Also resume audio here,
 // since some phones only unlock sound on a finger lift.
-function goFull(){
-  const d=document,el=d.documentElement;
-  if(d.fullscreenElement||d.webkitFullscreenElement)return;
-  try{const p=(el.requestFullscreen||el.webkitRequestFullscreen)?.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{})}catch(_){}
+// Sound first: phones only let sound start or resume straight after a touch, and a full-screen
+// request can use up that permission, so sound is always woken before full screen is tried.
+// If the browser refuses full screen once, it isn't asked again (so it can't keep blocking sound).
+let fsRefused=false,unlocked=false;
+function unlockAudio(){
+  if(!ac)return;
+  if(ac.state!=='running'&&ac.resume){try{const p=ac.resume();p&&p.catch&&p.catch(e=>log('resume refused: '+(e&&e.name||e)))}catch(e){log('resume error')}}
+  // play one silent sample inside the touch: some phones only fully open the sound output this way
+  if(!unlocked){try{const b=ac.createBuffer(1,1,ac.sampleRate),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0);unlocked=true}catch(_){}}
 }
+// full screen is switched off for now: on some phones it cut the sound off
+const FULL_SCREEN=false;
+function goFull(){
+  if(!FULL_SCREEN)return;
+  const d=document,el=d.documentElement;
+  if(fsRefused||d.fullscreenElement||d.webkitFullscreenElement)return;
+  const f=el.requestFullscreen||el.webkitRequestFullscreen;if(!f){fsRefused=true;return}
+  try{const p=f.call(el,{navigationUI:'hide'});p&&p.catch&&p.catch(()=>{fsRefused=true})}catch(_){fsRefused=true}
+}
+// extra wake-up points: these touch events count as permission on Android even when others don't
+for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
 function up(e){
-  goFull();
-  ac&&ac.resume&&ac.resume();const t=touches.get(e.pointerId);
+  unlockAudio();goFull();
+  const t=touches.get(e.pointerId);
   if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
     const str=tapStrength(t),n=peekNote();strike(n,str);
     ripples.push({x:t.sx,y:t.sy,ci:n.ci,age:0,str,life:1.9+1.6*str});
-    const cap=budget<BUDGET_MAX*.8?3:MAX_RIPPLES;
+    const cap=Math.min(VL.maxRip,budget<BUDGET_MAX*.8?3:MAX_RIPPLES);
     for(let i=0;i<ripples.length-cap;i++){const o=ripples[i];o.life=Math.min(o.life,o.age+.35)}
     while(ripples.length>cap*2)ripples.shift();
   }
@@ -386,8 +537,35 @@ cv.addEventListener('pointermove',move);
 cv.addEventListener('pointerup',up);
 cv.addEventListener('pointercancel',up);
 addEventListener('contextmenu',e=>e.preventDefault());
-document.addEventListener('visibilitychange',()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}});
+// Pause only if the page stays hidden for over a second: some phones report the page as hidden
+// for a moment while switching to full screen, and that must not stop the sound.
+let hideTimer=null;
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(hideTimer);
+  if(document.hidden)hideTimer=setTimeout(()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}},1000);
+  else unlockAudio();
+});
 
+// readout for checking sound on a phone: add #debug to the address
+let hc=0;const DBG=location.hash==='#debug';
+let dbgEl=null;
+if(DBG){dbgEl=document.createElement('div');dbgEl.style.cssText='position:fixed;top:0;left:0;padding:10px 12px;color:#9fb0d0;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none;z-index:9';document.body.appendChild(dbgEl)}
+addEventListener('resize',()=>log('resize '+innerWidth+'x'+innerHeight));
+document.addEventListener('fullscreenchange',()=>log('full screen '+(document.fullscreenElement?'on':'off')));
+
+document.addEventListener('visibilitychange',()=>log(document.hidden?'page hidden':'page visible'));
+function dbgShow(){
+  if(!DBG)return;
+  let peak=0;if(watch&&ac&&ac.state==='running'){watch.getFloatTimeDomainData(wbuf);for(const v of wbuf)peak=Math.max(peak,Math.abs(v))}
+  dbgEl.textContent=`sound check\n`+
+    `engine: ${ac?ac.state:'not started'}  ${ac?ac.sampleRate+' Hz':''}\n`+
+    `clock: ${ac?ac.currentTime.toFixed(1)+'s':'-'}  latency: ${ac&&ac.baseLatency!=null?(ac.baseLatency*1000).toFixed(0)+'ms':'-'}\n`+
+    `output level: ${Number.isFinite(peak)?(peak*100).toFixed(1)+'%':'NOT A NUMBER'}\n`+
+    `sound: ${LV.name} (${benchMs==null?'-':benchMs+' ms'})  visuals: ${VL.name} (${visMs==null?'-':visMs+' ms'})\n`+
+    `step-downs: ${stepDowns}\n`+
+    `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
+    `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
+}
 let last=performance.now();
 function frame(now){
   const dt=Math.min((now-last)/1000,.05);last=now;
@@ -405,12 +583,12 @@ function frame(now){
   for(const t of touches.values())if(t.want&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
     t.want=false;t.voice=takeVoice();t.ci=colourOf(t.voice);
   }
-  monitor(now,dt);enforce();
+  monitor(now,dt);enforce();if((++hc&15)===0){checkSound();dbgShow()}
   tickSound(now,dt);
   // feed: fizz always while touching, cloud only along movement (ghosts make cloud, no fizz)
   for(const t of [...touches.values(),...ghosts]){
     // no mist until it's clearly not a tap (held past TAP_MS or moved)
-    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<3;i++)spark(t.x,t.y,t.ci);
+    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
     const dx=t.x-t.px,dy=t.y-t.py,d=Math.hypot(dx,dy);
     t.acc+=d;
     const step=7;
@@ -447,31 +625,34 @@ function frame(now){
   }
   // ripples: two soft rings of faint light spreading over the black; they nudge cloud outward
   rframe++;
-  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,ripples.length<=2?3:ripples.length<=3?2:1);
+  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,Math.min(VL.rings,ripples.length<=2?3:ripples.length<=3?2:1));
   for(let i=ripples.length-1;i>=0;i--){
     const r=ripples[i];r.age+=dt;
     const k=1-r.age/r.life;if(k<=0){ripples.splice(i,1);continue}
     const sp=100+170*r.str,R=r.age*sp;
     for(const [m,a] of rings){
       const rr=R*m,w=6+14*r.age*m;if(rr<1)continue;
-      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
       const al=(.06+.16*r.str)*a*k*k;
       const c=PAL[r.ci].join(',');
+      // light visuals: a plain soft line instead of a gradient ring (much cheaper to draw)
+      if(VQ===0){cx.globalAlpha=1;cx.strokeStyle=`rgba(${c},${al*.7})`;cx.lineWidth=w*.9;cx.beginPath();cx.arc(r.x,r.y,rr,0,Math.PI*2);cx.stroke();continue}
+      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
       g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(.45,`rgba(${c},${al})`);
       g.addColorStop(.6,`rgba(${c},${al*.6})`);g.addColorStop(1,`rgba(${c},0)`);
       cx.globalAlpha=1;cx.fillStyle=g;cx.beginPath();cx.arc(r.x,r.y,rr+w,0,Math.PI*2);
       if(rr-w>0)cx.arc(r.x,r.y,rr-w,0,Math.PI*2,true);cx.fill();
     }
-    if(i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
+    if(VL.push&&i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
       const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy);
       if(d>0&&Math.abs(d-R)<20){const f=.5*r.str*k/d;p.vx+=dx*f;p.vy+=dy*f}
     }
   }
   cx.globalAlpha=1;
-  if(cloud.length>2500)cloud.splice(0,cloud.length-2500);
+  if(cloud.length>VL.cloud)cloud.splice(0,cloud.length-VL.cloud);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+checkStart();setTimeout(benchmark,300);
 }
 </script>
 </body>

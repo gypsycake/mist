@@ -34,7 +34,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
  addEventListener('pointerdown',()=>{if(tip&&!tip.hidden){tip.style.opacity=0;setTimeout(()=>tip.hidden=true,1000)}},{once:true});}
 const cv=document.getElementById('c'),cx=cv.getContext('2d');
 let W=0,H=0,dpr=1;
-function size(){dpr=Math.min(window.devicePixelRatio||1,LV?LV.dpr:1.5);W=Math.max(1,innerWidth||document.documentElement.clientWidth||1);H=Math.max(1,innerHeight||document.documentElement.clientHeight||1);cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
+function size(){dpr=Math.min(window.devicePixelRatio||1,VL?VL.dpr:1.5);W=Math.max(1,innerWidth||document.documentElement.clientWidth||1);H=Math.max(1,innerHeight||document.documentElement.clientHeight||1);cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
 size();addEventListener('resize',size);
 
 // colour per tone: soft night-sky pastels that glow well on black and blend gently when they overlap.
@@ -110,33 +110,69 @@ const BR_LO=1.1,BR_HI=14,CEIL=.85;
 // parameter updates only when they change by >1%, at most MAX_EXTRA extra finger voices.
 const MAX_EXTRA=9;
 // ---- quality levels --------------------------------------------------------------
-// A silent speed test runs when the page loads: it renders 1 s of Mist-like sound into memory as
-// fast as the phone can and times it. Fast phones get 'full', slower ones 'medium' or 'light'.
-// While playing, if the sound starts falling behind twice in a row, it steps down a level.
+// A quick check runs when the page loads (a faint border shows while it runs):
+//  - sound: renders 1 s of Mist-like sound into memory as fast as the phone can, and times it
+//  - visuals: draws a few frames of heavy mist off screen, and times them
+// Each gets its own level: full, medium or light. While playing, if the sound falls behind twice
+// in a row the sound steps down a level; if the screen keeps stalling, the visuals step down.
 const LEVELS=[
-  {name:'light',rev:'echo',over:'none',extra:3,dpr:1,cloud:800,fizz:1,
+  {name:'light',rev:'echo',over:'none',extra:3,
    root:[[55,.35],[110,.7],[164.8,.25],[329.6,.08],[660,.04]],rootSpread:[[82.41,.3],[329.63,.12]],
    voice:[[1,.6],[2,.25],[3,.12]],vspread:[[1.5,.3]]},
-  {name:'medium',rev:'short',over:'none',extra:5,dpr:1.5,cloud:1500,fizz:2,
+  {name:'medium',rev:'short',over:'none',extra:5,
    root:[[55,.35],[110,.5],[110,.4,4],[164.8,.25],[220.5,.12],[329.6,.07],[440,.06],[660,.035],[880,.025]],rootSpread:[[82.41,.3],[246.94,.14],[440,.08]],
    voice:[[1,.5],[1,.3,4],[2,.2],[3,.13],[4,.09]],vspread:[[.5,.3],[1.5,.22]]},
-  {name:'full',rev:'full',over:'2x',extra:9,dpr:2,cloud:2500,fizz:3,
+  {name:'full',rev:'full',over:'2x',extra:9,
    root:[[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.06],[550,.045],[660,.035],[880,.025],[1100,.015]],
    rootSpread:[[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]],
    voice:[[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]],vspread:[[.5,.3],[1.5,.22],[2,.18]]}
 ];
-// cut-offs for the speed test: seconds of work per second of sound
-const FULL_BELOW=.12,MEDIUM_BELOW=.35;
-var Q=1,LV=LEVELS[1];let qWhy='speed test running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
+// cut-offs for the sound check: seconds of work per second of sound
+const FULL_BELOW=.2,MEDIUM_BELOW=.5;
+// visual levels: drawing sharpness, how much mist is kept, fizz per frame, ripple rings, ripple push
+const VLEVELS=[
+  {name:'light',dpr:1,cloud:700,fizz:1,rings:1,push:false,maxRip:3},
+  {name:'medium',dpr:1.5,cloud:1500,fizz:2,rings:2,push:true,maxRip:4},
+  {name:'full',dpr:2,cloud:2500,fizz:3,rings:3,push:true,maxRip:5}];
+// cut-offs for the visual check: milliseconds to draw one heavy frame
+const VFULL_BELOW=20,VMEDIUM_BELOW=50;
+var VQ=1,VL=VLEVELS[1];let vWhy='check running',visMs=null,vRun=0,checks=0;
+var Q=1,LV=LEVELS[1];let qWhy='check running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
 function choose(q,why){
-  q=Math.max(0,Math.min(2,q));const changed=q!==Q;Q=q;LV=LEVELS[q];qWhy=why;log('quality: '+LV.name+' ('+why+')');
-  size();showLevel();
+  q=Math.max(0,Math.min(2,q));const changed=q!==Q;Q=q;LV=LEVELS[q];qWhy=why;log('sound: '+LV.name+' ('+why+')');
+  showLevel();
   if(changed&&ac)rebuildSound('switching to '+LV.name+' quality');
 }
+function chooseVisual(q,why){
+  q=Math.max(0,Math.min(2,q));VQ=q;VL=VLEVELS[q];vWhy=why;log('visuals: '+VL.name+' ('+why+')');
+  size();showLevel();
+}
+// time a few frames of heavy mist drawn off screen at full sharpness
+function visualCheck(){
+  try{
+    const c=document.createElement('canvas'),w=Math.min(W*2,1600),h=Math.min(H*2,3200);c.width=w;c.height=h;
+    const x=c.getContext('2d');x.globalCompositeOperation='lighter';
+    const t0=performance.now();
+    for(let f=0;f<4;f++){x.fillStyle='#000';x.globalCompositeOperation='source-over';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+      for(let i=0;i<900;i++){const r=20+(i%40);x.globalAlpha=.12;x.drawImage(sprs[i%sprs.length],(i*97)%w-r,(i*53)%h-r,r*2,r*2)}}
+    x.getImageData(0,0,1,1); // make sure the drawing has actually happened before stopping the clock
+    const ms=(performance.now()-t0)/4;visMs=Math.round(ms*10)/10;
+    chooseVisual(ms<VFULL_BELOW?2:ms<VMEDIUM_BELOW?1:0,'one heavy frame took '+visMs+' ms');
+  }catch(e){chooseVisual(1,'visual check failed')}
+  checkDone();
+}
+// faint border around the screen while the checks run
+let border=null;
+function checkStart(){
+  border=document.createElement('div');
+  border.style.cssText='position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s;z-index:5';
+  document.body.appendChild(border);requestAnimationFrame(()=>border.style.opacity=1);
+}
+function checkDone(){if(++checks>=2&&border){const b=border;setTimeout(()=>{b.style.opacity=0;setTimeout(()=>b.remove(),600)},300)}}
 function benchmark(){
   const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-  if(!OAC){choose(1,'no speed test available');return}
-  let oc;try{oc=new OAC(2,48000,48000)}catch(e){choose(1,'speed test could not start');return}
+  if(!OAC){choose(1,'no sound check available');checkDone();visualCheck();return}
+  let oc;try{oc=new OAC(2,48000,48000)}catch(e){choose(1,'sound check could not start');checkDone();visualCheck();return}
   // the work of the full level: drone, three finger notes, reverb, limiter and overtone stages
   const sum=oc.createGain();sum.gain.value=.05;
   const n=LEVELS[2].root.length+LEVELS[2].rootSpread.length+3*(LEVELS[2].voice.length+LEVELS[2].vspread.length);
@@ -150,15 +186,17 @@ function benchmark(){
   const done=()=>{const ms=performance.now()-t0,load=ms/1000;benchMs=Math.round(ms);
     let q=load<FULL_BELOW?2:load<MEDIUM_BELOW?1:0;
     if(navigator.deviceMemory&&navigator.deviceMemory<=2)q=Math.min(q,1);
-    choose(q,'speed test: 1 s of sound took '+benchMs+' ms')};
-  try{const p=oc.startRendering();if(p&&p.then)p.then(done,()=>choose(1,'speed test failed'));else oc.oncomplete=done}
-  catch(e){choose(1,'speed test failed')}
+    choose(q,'1 s of sound took '+benchMs+' ms');checkDone();setTimeout(visualCheck,30)};
+  try{const p=oc.startRendering();if(p&&p.then)p.then(done,()=>{choose(1,'sound check failed');checkDone();visualCheck()});else oc.oncomplete=done}
+  catch(e){choose(1,'sound check failed');checkDone();visualCheck()}
 }
 // small label so you can see which level was picked (fades after a few seconds)
 let lvlEl=null,lvlT=null;
+const SHOW_LEVEL=location.hash==='#debug'||/mist_lite/.test(location.pathname);
 function showLevel(){
+  if(!SHOW_LEVEL)return;
   if(!lvlEl){lvlEl=document.createElement('div');lvlEl.style.cssText='position:fixed;left:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));color:#9fb0d0;font:13px/1.4 system-ui,sans-serif;opacity:0;transition:opacity 1s;pointer-events:none';document.body.appendChild(lvlEl)}
-  lvlEl.textContent='sound quality: '+LV.name+' \u00b7 '+qWhy;lvlEl.style.opacity=.75;
+  lvlEl.textContent='sound: '+LV.name+' \u00b7 visuals: '+VL.name;lvlEl.style.opacity=.75;
   clearTimeout(lvlT);lvlT=setTimeout(()=>lvlEl.style.opacity=0,7000);
 }
 function setP(p,v,tc,ct){
@@ -202,9 +240,9 @@ function initAudio(){
   master.connect(lp);lp.connect(dry);
   if(LV.rev==='echo'){
     // cheap echo: two filtered feedback delays instead of a reverb
-    for(const [dt,fb] of [[.137,.5],[.211,.45]]){
-      const d=ac.createDelay(1);d.delayTime.value=dt;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=2200;
-      const g=ac.createGain();g.gain.value=fb;lp.connect(d);d.connect(f);f.connect(g);g.connect(d);f.connect(wet);
+    for(const [dt,fb] of [[.071,.3],[.113,.3],[.167,.28],[.229,.26]]){
+      const d=ac.createDelay(1);d.delayTime.value=dt;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
+      const g=ac.createGain();g.gain.value=fb;const o=ac.createGain();o.gain.value=.55;lp.connect(d);d.connect(f);f.connect(g);g.connect(d);f.connect(o);o.connect(wet);
     }
   }else{const rev=ac.createConvolver();rev.buffer=impulse(LV.rev==='full'?2.5:1.2);lp.connect(rev);rev.connect(wet)}
   // output: drive, limiter, then a hard ceiling. The final shaper's curve ends at +-CEIL,
@@ -290,9 +328,12 @@ function monitor(now,dt){
   if(now-monW<2000)return;
   if(warm<1){warm++;monA=ac.currentTime;monW=now;frames=slow=0;return}
   const ratio=(ac.currentTime-monA)/((now-monW)/1000);
-  const bad=ratio<.95||slow/frames>.2||rcBad;rcBad=false;
-  if(bad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0;
-    log('falling behind (clock '+(ratio*100).toFixed(0)+'%, slow frames '+Math.round(slow/frames*100)+'%)');
+  const soundBad=ratio<.95||rcBad,visBad=slow/frames>.2;rcBad=false;
+  // screen stalling: lighten the visuals first
+  if(visBad){log('screen stalling ('+Math.round(slow/frames*100)+'% slow frames)');
+    if(++vRun>=2&&VQ>0){vRun=0;stepDowns++;chooseVisual(VQ-1,'stepped down while playing')}}else vRun=0;
+  if(soundBad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0;
+    log('sound falling behind (clock '+(ratio*100).toFixed(0)+'%)');
     if(++badRun>=2&&Q>0){badRun=0;stepDowns++;choose(Q-1,'stepped down while playing');return}}
   else{badRun=0;if((healthy+=2)>=6){budget=Math.min(BUDGET_MAX,budget+13);healthy=4}}
   monA=ac.currentTime;monW=now;frames=slow=0;
@@ -481,7 +522,7 @@ function up(e){
   if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
     const str=tapStrength(t),n=peekNote();strike(n,str);
     ripples.push({x:t.sx,y:t.sy,ci:n.ci,age:0,str,life:1.9+1.6*str});
-    const cap=budget<BUDGET_MAX*.8?3:MAX_RIPPLES;
+    const cap=Math.min(VL.maxRip,budget<BUDGET_MAX*.8?3:MAX_RIPPLES);
     for(let i=0;i<ripples.length-cap;i++){const o=ripples[i];o.life=Math.min(o.life,o.age+.35)}
     while(ripples.length>cap*2)ripples.shift();
   }
@@ -520,7 +561,8 @@ function dbgShow(){
     `engine: ${ac?ac.state:'not started'}  ${ac?ac.sampleRate+' Hz':''}\n`+
     `clock: ${ac?ac.currentTime.toFixed(1)+'s':'-'}  latency: ${ac&&ac.baseLatency!=null?(ac.baseLatency*1000).toFixed(0)+'ms':'-'}\n`+
     `output level: ${Number.isFinite(peak)?(peak*100).toFixed(1)+'%':'NOT A NUMBER'}\n`+
-    `quality: ${LV.name}  speed test: ${benchMs==null?'-':benchMs+' ms'}  step-downs: ${stepDowns}\n`+
+    `sound: ${LV.name} (${benchMs==null?'-':benchMs+' ms'})  visuals: ${VL.name} (${visMs==null?'-':visMs+' ms'})\n`+
+    `step-downs: ${stepDowns}\n`+
     `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
     `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
 }
@@ -546,7 +588,7 @@ function frame(now){
   // feed: fizz always while touching, cloud only along movement (ghosts make cloud, no fizz)
   for(const t of [...touches.values(),...ghosts]){
     // no mist until it's clearly not a tap (held past TAP_MS or moved)
-    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<LV.fizz;i++)spark(t.x,t.y,t.ci);
+    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
     const dx=t.x-t.px,dy=t.y-t.py,d=Math.hypot(dx,dy);
     t.acc+=d;
     const step=7;
@@ -583,32 +625,34 @@ function frame(now){
   }
   // ripples: two soft rings of faint light spreading over the black; they nudge cloud outward
   rframe++;
-  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,ripples.length<=2?3:ripples.length<=3?2:1);
+  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,Math.min(VL.rings,ripples.length<=2?3:ripples.length<=3?2:1));
   for(let i=ripples.length-1;i>=0;i--){
     const r=ripples[i];r.age+=dt;
     const k=1-r.age/r.life;if(k<=0){ripples.splice(i,1);continue}
     const sp=100+170*r.str,R=r.age*sp;
     for(const [m,a] of rings){
       const rr=R*m,w=6+14*r.age*m;if(rr<1)continue;
-      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
       const al=(.06+.16*r.str)*a*k*k;
       const c=PAL[r.ci].join(',');
+      // light visuals: a plain soft line instead of a gradient ring (much cheaper to draw)
+      if(VQ===0){cx.globalAlpha=1;cx.strokeStyle=`rgba(${c},${al*.7})`;cx.lineWidth=w*.9;cx.beginPath();cx.arc(r.x,r.y,rr,0,Math.PI*2);cx.stroke();continue}
+      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
       g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(.45,`rgba(${c},${al})`);
       g.addColorStop(.6,`rgba(${c},${al*.6})`);g.addColorStop(1,`rgba(${c},0)`);
       cx.globalAlpha=1;cx.fillStyle=g;cx.beginPath();cx.arc(r.x,r.y,rr+w,0,Math.PI*2);
       if(rr-w>0)cx.arc(r.x,r.y,rr-w,0,Math.PI*2,true);cx.fill();
     }
-    if(i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
+    if(VL.push&&i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
       const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy);
       if(d>0&&Math.abs(d-R)<20){const f=.5*r.str*k/d;p.vx+=dx*f;p.vy+=dy*f}
     }
   }
   cx.globalAlpha=1;
-  if(cloud.length>LV.cloud)cloud.splice(0,cloud.length-LV.cloud);
+  if(cloud.length>VL.cloud)cloud.splice(0,cloud.length-VL.cloud);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-setTimeout(benchmark,300);
+checkStart();setTimeout(benchmark,300);
 }
 </script>
 </body>

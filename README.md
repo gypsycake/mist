@@ -11,7 +11,7 @@ A calm touch-and-sound toy for phones. The screen is black; touch it and soft mi
 - **Mist:** https://gypsycake.github.io/mist/mist.html
 - **Mist together (play with others):** https://gypsycake.github.io/mist/mist_together.html
 
-Best on a phone, in Chrome or Safari, with the sound up (or headphones).
+Best on a phone, in Chrome or Safari, with the sound up (or headphones). Tick **Mic features** on the start screen to use the "shhh" and singing controls; the microphone is never used otherwise.
 
 ## How it plays
 

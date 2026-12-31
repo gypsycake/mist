@@ -9,7 +9,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Mist introduction</title>
-<meta name="claude:search" content="A guided introduction to Mist, a calm touch-and-sound toy on a black screen. Prompts appear one at a time: tap here, draw short and long lines, move slowly and quickly, rock a finger for vibrato, flick, add a second hand and more fingers, tap higher notes, blow on the phone to stir the mist, sing while drawing a V to switch on the singing flute (and a ^ to switch it off), and tilt the phone to play brass. A tutorial or onboarding walkthrough for a sensory music toy.">
+<meta name="claude:search" content="A guided introduction to Mist, a calm touch-and-sound toy on a black screen. Prompts appear one at a time: tap here, draw short and long lines, move slowly and quickly, rock a finger for vibrato, flick, add a second hand and more fingers, tap higher notes, say shhh to stir the mist, sing while drawing a V to switch on the singing flute (and a ^ to switch it off), and tilt the phone to play brass. A tutorial or onboarding walkthrough for a sensory music toy.">
 <style>
 :root{color-scheme:dark}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
@@ -196,7 +196,7 @@ let lvlEl=null,lvlT=null;
 // ---- microphone and tilt ----------------------------------------------------------
 // Both are asked for on the first touch (the phone shows its permission prompts). Microphone sound is
 // only analysed on the phone, never recorded, played back or sent anywhere.
-//  - Blowing on the phone (loud, unpitched sound) pushes the mist upwards and brings in a wind sound
+//  - A "shhh" sound (a hiss, mostly high frequencies) pushes the mist upwards and brings in a wind sound
 //    that dies away over a few seconds.
 //  - Singing or humming (a clear pitch) plays a pan flute on the nearest semitone, and after a steady
 //    note the finger notes shift into that note's key (gliding), so they harmonise with what you sing.
@@ -251,7 +251,20 @@ function shapeOf(path){
   if(mid(iMin)&&sy-y0>h*.6&&ey-y0>h*.6&&(sx-path[iMin][0])*(ex-path[iMin][0])<0)return '^';
   return null;
 }
-const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_RMS=.05,MIC_BLOW_CONF=.5;
+const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_CONF=.5;
+// "Shhh" detection: a hiss has most of its energy high up (SHH_LO-SHH_HI Hz) and little below 1.5 kHz.
+// It counts once that high band is louder than SHH_DB, and at least SHH_RATIO of the sound is up there;
+// strength then builds over the next SHH_RANGE dB. Low rumbles (blowing on the mic) and Mist's own
+// sounds sit lower, so they don't set it off.
+const SHH_LO=2500,SHH_HI=8000,SHH_DB=-62,SHH_RANGE=26,SHH_RATIO=.6;
+let fbuf=null,shhDb=-120,shhRatio=0;
+function hiss(){
+  if(!fbuf||fbuf.length!==micAn.frequencyBinCount)fbuf=new Float32Array(micAn.frequencyBinCount);
+  micAn.getFloatFrequencyData(fbuf);
+  const bw=ac.sampleRate/micAn.fftSize;let hi=0,lo=0;
+  for(let i=1;i<fbuf.length;i++){const f=i*bw,p=Math.pow(10,fbuf[i]/10);if(f>=SHH_LO&&f<=SHH_HI)hi+=p;else if(f>=100&&f<1500)lo+=p}
+  shhDb=10*Math.log10(hi+1e-14);shhRatio=hi/(hi+lo+1e-14);
+}
 // brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
 const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
 const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phone
@@ -330,10 +343,11 @@ function micTick(now,dt){
   if(micAn&&now-micT>50){
     micT=now;const r=detectPitch();mLevel=r.rms;mConf=r.conf;mPitch=r.pitch;
     const singing=r.rms>MIC_SING_RMS&&r.conf>MIC_SING_CONF&&r.pitch>PITCH_LO;
-    const blowing=r.rms>MIC_BLOW_RMS&&r.conf<MIC_BLOW_CONF;
+    hiss();
+    const blowing=r.conf<MIC_BLOW_CONF&&shhRatio>SHH_RATIO&&shhDb>SHH_DB; // a "shhh"
     // blowing: quick to rise, slow to die away
     // breath strength follows how hard you blow, smoothly from a soft breath (near 0) up to full (1)
-    const bt=blowing?Math.min(1,(r.rms-MIC_BLOW_RMS)/.3):0;
+    const bt=blowing?Math.min(1,(shhDb-SHH_DB)/SHH_RANGE):0;
     blowEnv=bt>blowEnv?blowEnv+(bt-blowEnv)*.35:blowEnv*.955;
     if(singing){
       const midi=Math.round(69+12*Math.log2(r.pitch/440));
@@ -785,7 +799,7 @@ function dbgShow(){
     `step-downs: ${stepDowns}\n`+
     `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
     `mic: ${micState}  level ${(mLevel*100).toFixed(1)}%  pitch ${mPitch?mPitch.toFixed(0)+' Hz':'-'} (${(mConf*100).toFixed(0)}%)\n`+
-    `blow: ${(blowEnv*100).toFixed(0)}%  sung: ${singNote!=null?noteName(singNote):'-'}  flute: ${fluteOn?'on':'off'}  key shift: ${keyCents/100}\n`+
+    `shhh: ${(blowEnv*100).toFixed(0)}% (hiss ${shhDb.toFixed(0)} dB, ${(shhRatio*100).toFixed(0)}% high)  sung: ${singNote!=null?noteName(singNote):'-'}  flute: ${fluteOn?'on':'off'}  key shift: ${keyCents/100}\n`+
     `tilt: ${tiltState} (${tiltEvents} readings)  x ${(tiltX*100).toFixed(0)}%  y ${(tiltY*100).toFixed(0)}%  brass ${brassW.map(w=>Math.round(w*100)).join('/')}\n`+
     `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
 }
@@ -942,7 +956,7 @@ const steps=[
   {txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand</small>',tapAny:1},
   {txt:'Now rest two fingers still,<small>and tap again</small>',tapAny:2,done:'Hear the notes rising? Each finger you hold down raises the note you tap.'},
   // breath, voice and tilt: each is skipped if the phone isn't letting Mist use the microphone or tilt
-  {txt:'Blow gently on your phone',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'Your breath stirs the mist up from the bottom and makes the wind.'},
+  {txt:'Make a soft \u201cshhh\u201d sound<small>then a louder one</small>',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'A \u201cshhh\u201d brings mist up from the bottom and makes the wind. Softly for a wisp, louder for a rush.'},
   {txt:'Sing a note, and while you sing, draw a V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
   {txt:'Try singing while you draw',skip:()=>M.mic!=='on'||!M.flute,timeout:20,need:3,ok:()=>live().length>0},
   {txt:'To switch the flute off, sing while you draw a ^',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},

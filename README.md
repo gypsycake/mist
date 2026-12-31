@@ -24,7 +24,7 @@ Best on a phone, in Chrome or Safari, with the sound up (or headphones).
 - **Flicking a finger off the screen** lets its note glide on and fade.
 - **Tapping** rings a bell and ripples the black; resting fingers on the screen raises the note you tap.
 - **More fingers** add higher notes that always harmonise (up to ten).
-- **Blowing on the phone** brings mist up from the bottom with a wind sound.
+- **Saying "shhh"** brings mist up from the bottom with a wind sound (softly for a wisp, louder for a rush).
 - **Singing while drawing a V** switches on a pan flute that follows your voice and moves the notes into your key; singing while drawing a ^ switches it off.
 - **Tilting the phone** rolls the mist downhill and plays a brass note for each side (two together at the corners).
 

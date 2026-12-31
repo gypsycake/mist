@@ -1,44 +1,54 @@
 <!DOCTYPE html>
-<!-- Produced by gypsycake using Claude Opus 5.5, 30 December 2026 -->
+<!-- Produced by gypsycake using Claude Opus 5.5, 31 December 2026 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Mist</title>
-<meta name="claude:search" content="The start screen for Mist, a calm touch-and-sound toy: a black screen split into three horizontal bands, Intro, Mist and Mist together, each opening its part.">
+<meta name="claude:search" content="The start screen for Mist, a calm touch-and-sound toy: a black screen split into three horizontal bands, Intro, Mist and Mist together, with a Mic features tick box at the top. It checks the phone's sound and drawing speed on arrival and shows the quality level it chose at the bottom.">
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:dark;--ink:rgb(214,226,255)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%;background:#000;overflow:hidden;-webkit-tap-highlight-color:transparent}
-nav{position:fixed;inset:0;display:grid;grid-template-rows:1fr 1fr 1fr;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
-a{display:grid;place-items:center;text-decoration:none;color:rgb(214,226,255);font:200 clamp(30px,9vw,46px)/1 system-ui,-apple-system,sans-serif;letter-spacing:.02em;position:relative;transition:background .6s}
-a+a{border-top:1px solid rgba(214,226,255,.12)}
-a span{text-shadow:0 0 22px rgba(200,215,255,.35);transition:text-shadow .4s,opacity .4s;opacity:.88}
-a:active span,a:focus-visible span{opacity:1;text-shadow:0 0 30px rgba(220,230,255,.8)}
-a:active{background:radial-gradient(closest-side,rgba(214,226,255,.08),transparent)}
-a:focus-visible{outline:none;background:rgba(214,226,255,.05)}
-#mic{position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:4px;color:rgba(214,226,255,.7);font:15px/1.3 system-ui,-apple-system,sans-serif;z-index:2}
+html,body{margin:0;background:#000;overflow:hidden;-webkit-tap-highlight-color:transparent}
+/* sized to the part of the browser you can actually see (dvh leaves out the browser's own bars) */
+body{height:100vh;height:100dvh;display:flex;flex-direction:column;color:var(--ink);font-family:system-ui,-apple-system,sans-serif;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#mic{flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 16px 4px;font-size:15px;color:rgba(214,226,255,.72)}
 #mic label{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;cursor:pointer}
 #mic input{appearance:none;-webkit-appearance:none;width:22px;height:22px;margin:0;border:1.5px solid rgba(214,226,255,.55);border-radius:6px;display:grid;place-items:center;background:transparent}
 #mic input:checked{background:rgba(214,226,255,.85);border-color:rgba(214,226,255,.85)}
 #mic input:checked::after{content:'';width:6px;height:11px;border:solid #000;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
 #mic input:focus-visible{outline:2px solid rgba(214,226,255,.8);outline-offset:3px}
-#note{font-size:13px;color:rgba(214,226,255,.55);min-height:1em;text-align:center;padding:0 16px}
+#note{font-size:13px;color:rgba(214,226,255,.55);min-height:1.2em;text-align:center}
+nav{flex:1;min-height:0;display:grid;grid-template-rows:1fr 1fr 1fr}
+nav a{display:grid;place-items:center;text-decoration:none;color:var(--ink);font:200 clamp(30px,9vw,46px)/1 system-ui,-apple-system,sans-serif;letter-spacing:.02em;transition:background .6s;border-top:1px solid rgba(214,226,255,.12)}
+nav a span{text-shadow:0 0 22px rgba(200,215,255,.35);opacity:.88;transition:text-shadow .4s,opacity .4s}
+nav a:active span,nav a:focus-visible span{opacity:1;text-shadow:0 0 30px rgba(220,230,255,.8)}
+nav a:active{background:radial-gradient(closest-side,rgba(214,226,255,.08),transparent)}
+nav a:focus-visible{outline:none;background:rgba(214,226,255,.05)}
+#lvl{flex:none;text-align:center;font-size:13px;color:rgba(214,226,255,.5);padding:8px 16px 10px;border-top:1px solid rgba(214,226,255,.12)}
+#lvl b{font-weight:500;color:rgba(214,226,255,.75)}
+/* faint border while the checks run */
+#chk{position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s}
+/* the chosen page opens here, so the screen can stay in full screen */
+#game{position:fixed;inset:0;width:100%;height:100%;border:0;background:#000;display:none;z-index:10}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
+<div id="mic"><label><input type="checkbox" id="micbox">Mic features</label><div id="note"></div></div>
 <nav>
   <a href="mist_introduction.html"><span>Intro</span></a>
   <a href="mist.html"><span>Mist</span></a>
   <a href="mist_together.html"><span>Mist together</span></a>
 </nav>
-<div id="mic"><label><input type="checkbox" id="micbox">Mic features</label><div id="note"></div></div>
+<div id="lvl">Checking this phone…</div>
+<div id="chk"></div>
+<iframe id="game" title="Mist" allow="microphone; fullscreen; autoplay; accelerometer; gyroscope; clipboard-write"></iframe>
 <script>
 {
-// "Mic features": off by default. Ticking it asks for microphone permission once, here; Mist and the
-// introduction then use the microphone ("shhh" and the singing flute) only while it stays ticked.
+// ---- Mic features: off by default; ticking asks for microphone permission once, here ----
 const box=document.getElementById('micbox'),note=document.getElementById('note');
 const get=()=>{try{return localStorage.getItem('mistMic')==='1'}catch(_){return false}};
 const set=v=>{try{localStorage.setItem('mistMic',v?'1':'0')}catch(_){}};
@@ -49,9 +59,74 @@ box.addEventListener('change',()=>{
   note.textContent='Asking for the microphone\u2026';
   navigator.mediaDevices.getUserMedia({audio:true}).then(st=>{
     st.getTracks().forEach(t=>t.stop()); // only asking permission here; nothing is listened to on this screen
-    set(true);note.textContent='Mic features on: say \u201cshhh\u201d, and sing while drawing a V.';
+    set(true);note.textContent='On: say \u201cshhh\u201d, and sing while drawing a V.';
   }).catch(()=>{box.checked=false;set(false);note.textContent='The microphone wasn\u2019t allowed, so mic features stay off.'});
 });
+
+// ---- quality check on arrival: the same sound and visual checks Mist uses, saved for the pages ----
+// sound: render 1 s of Mist-like sound into memory and time it (full under 0.2 s, medium under 0.5 s)
+// visuals: draw a few frames of heavy mist off screen and time them (full under 20 ms, medium under 50 ms)
+const NAMES=['light','medium','full'],lvl=document.getElementById('lvl'),chk=document.getElementById('chk');
+const res={};
+function show(){
+  lvl.innerHTML=`Sound: <b>${NAMES[res.s]}</b> \u00b7 Visuals: <b>${NAMES[res.v]}</b>`;
+  try{localStorage.setItem('mistLevels',JSON.stringify({s:res.s,v:res.v,sMs:res.sMs,vMs:res.vMs,t:Date.now()}))}catch(_){}
+  chk.style.opacity=0;
+}
+function soundCheck(){
+  const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const done=(q,ms)=>{if(navigator.deviceMemory&&navigator.deviceMemory<=2)q=Math.min(q,1);res.s=q;res.sMs=ms;visualCheck()};
+  if(!OAC)return done(1,null);
+  let oc;try{oc=new OAC(2,48000,48000)}catch(e){return done(1,null)}
+  const sum=oc.createGain();sum.gain.value=.05;
+  for(let i=0;i<53;i++){const o=oc.createOscillator();o.frequency.value=110+i*37;o.connect(sum);o.start()}
+  const mk=over=>{const w=oc.createWaveShaper(),c=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/511.5-1;c[i]=Math.tanh(2*x)}w.curve=c;w.oversample=over;return w};
+  const sh=mk('2x'),rev=oc.createConvolver(),ln=48000*2.5,ib=oc.createBuffer(2,ln,48000);
+  for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<ln;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/ln,2.5)}
+  rev.buffer=ib;const lim=oc.createDynamicsCompressor(),cap=mk('2x');
+  sum.connect(sh);sh.connect(rev);sh.connect(lim);rev.connect(lim);lim.connect(cap);cap.connect(oc.destination);
+  const t0=performance.now(),fin=()=>{const ms=Math.round(performance.now()-t0);done(ms/1000<.2?2:ms/1000<.5?1:0,ms)};
+  try{const p=oc.startRendering();if(p&&p.then)p.then(fin,()=>done(1,null));else oc.oncomplete=fin}catch(e){done(1,null)}
+}
+function visualCheck(){
+  setTimeout(()=>{
+    try{
+      const S=128,sp=document.createElement('canvas');sp.width=sp.height=S;
+      const g=sp.getContext('2d'),r=g.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2);
+      r.addColorStop(0,'rgba(240,245,255,1)');r.addColorStop(.35,'rgba(214,226,255,.55)');r.addColorStop(1,'rgba(214,226,255,0)');g.fillStyle=r;g.fillRect(0,0,S,S);
+      const c=document.createElement('canvas'),w=Math.min(innerWidth*2,1600),h=Math.min(innerHeight*2,3200);c.width=w;c.height=h;
+      const x=c.getContext('2d');const t0=performance.now();
+      for(let f=0;f<4;f++){x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+        for(let i=0;i<900;i++){const rr=20+(i%40);x.globalAlpha=.12;x.drawImage(sp,(i*97)%w-rr,(i*53)%h-rr,rr*2,rr*2)}}
+      x.getImageData(0,0,1,1);
+      const ms=(performance.now()-t0)/4;res.v=ms<20?2:ms<50?1:0;res.vMs=Math.round(ms*10)/10;
+    }catch(e){res.v=1;res.vMs=null}
+    show();
+  },30);
+}
+requestAnimationFrame(()=>{chk.style.opacity=1;setTimeout(soundCheck,300)});
+
+// ---- choosing a page: go full screen here, then open the page inside this screen ----
+// (a phone browser leaves full screen whenever a new page loads, so the page is shown in place instead)
+const game=document.getElementById('game');
+function lockOrientation(){
+  const o=screen.orientation;if(!o||!o.lock)return;
+  const want=(o.type||'portrait-primary').startsWith('landscape')?'landscape':'portrait';
+  try{const p=o.lock(want);p&&p.catch&&p.catch(()=>{})}catch(_){}
+}
+function openPage(href){
+  const el=document.documentElement,f=el.requestFullscreen||el.webkitRequestFullscreen;
+  try{const p=f&&f.call(el,{navigationUI:'hide'});p&&p.then&&p.then(lockOrientation,()=>{})}catch(_){}
+  game.src=href;game.style.display='block';
+  history.pushState({game:href},'');
+  setTimeout(()=>{try{game.focus()}catch(_){}},100);
+}
+function closePage(){
+  game.style.display='none';game.src='about:blank';
+  if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});
+}
+for(const a of document.querySelectorAll('nav a'))a.addEventListener('click',e=>{e.preventDefault();openPage(a.getAttribute('href'))});
+addEventListener('popstate',()=>{if(game.style.display==='block')closePage()}); // the phone's back button returns here
 }
 </script>
 </body>

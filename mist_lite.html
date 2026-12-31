@@ -136,7 +136,7 @@ const VLEVELS=[
   {name:'medium',dpr:1.5,cloud:1500,fizz:2,rings:2,push:true,maxRip:4},
   {name:'full',dpr:2,cloud:2500,fizz:3,rings:3,push:true,maxRip:5}];
 // cut-offs for the visual check: milliseconds to draw one heavy frame
-const VFULL_BELOW=20,VMEDIUM_BELOW=50;
+const VFULL_BELOW=45,VMEDIUM_BELOW=100;
 var VQ=1,VL=VLEVELS[1];let vWhy='check running',visMs=null,vRun=0,checks=0;
 var Q=1,LV=LEVELS[1];let qWhy='check running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
 function choose(q,why){

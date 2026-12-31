@@ -28,7 +28,7 @@ nav a:active span,nav a:focus-visible span{opacity:1;text-shadow:0 0 30px rgba(2
 nav a:active{background:radial-gradient(closest-side,rgba(214,226,255,.08),transparent)}
 nav a:focus-visible{outline:none;background:rgba(214,226,255,.05)}
 #lvl{flex:none;text-align:center;font-size:13px;color:rgba(214,226,255,.5);padding:8px 16px 10px;border-top:1px solid rgba(214,226,255,.12)}
-#lvl b{font-weight:500;color:rgba(214,226,255,.75)}
+#lvl b{font-weight:500;color:rgba(214,226,255,.75)}#lvl span{opacity:.6}
 /* faint border while the checks run */
 #chk{position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s}
 /* the chosen page opens here, so the screen can stay in full screen */
@@ -65,11 +65,12 @@ box.addEventListener('change',()=>{
 
 // ---- quality check on arrival: the same sound and visual checks Mist uses, saved for the pages ----
 // sound: render 1 s of Mist-like sound into memory and time it (full under 0.2 s, medium under 0.5 s)
-// visuals: draw a few frames of heavy mist off screen and time them (full under 20 ms, medium under 50 ms)
+// visuals: draw a few frames of heavy mist off screen and time them (full under 45 ms, medium under 100 ms)
 const NAMES=['light','medium','full'],lvl=document.getElementById('lvl'),chk=document.getElementById('chk');
 const res={};
 function show(){
-  lvl.innerHTML=`Sound: <b>${NAMES[res.s]}</b> \u00b7 Visuals: <b>${NAMES[res.v]}</b>`;
+  const t=v=>v==null?'':` <span>(${v} ms)</span>`;
+  lvl.innerHTML=`Sound: <b>${NAMES[res.s]}</b>${t(res.sMs)} \u00b7 Visuals: <b>${NAMES[res.v]}</b>${t(res.vMs)}`;
   try{localStorage.setItem('mistLevels',JSON.stringify({s:res.s,v:res.v,sMs:res.sMs,vMs:res.vMs,t:Date.now()}))}catch(_){}
   chk.style.opacity=0;
 }
@@ -99,7 +100,7 @@ function visualCheck(){
       for(let f=0;f<4;f++){x.globalCompositeOperation='source-over';x.fillStyle='#000';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
         for(let i=0;i<900;i++){const rr=20+(i%40);x.globalAlpha=.12;x.drawImage(sp,(i*97)%w-rr,(i*53)%h-rr,rr*2,rr*2)}}
       x.getImageData(0,0,1,1);
-      const ms=(performance.now()-t0)/4;res.v=ms<20?2:ms<50?1:0;res.vMs=Math.round(ms*10)/10;
+      const ms=(performance.now()-t0)/4;res.v=ms<45?2:ms<100?1:0;res.vMs=Math.round(ms*10)/10;
     }catch(e){res.v=1;res.vMs=null}
     show();
   },30);

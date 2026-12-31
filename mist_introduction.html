@@ -280,7 +280,7 @@ const BRASS_COL=[[255,214,150],[255,172,200],[255,186,160],[192,168,255]];
 function senseAudio(){if(micStream)attachMic()} // re-attach after the sound engine is (re)built
 let micDone=false; // true once the microphone question has been answered (either way)
 // the start screen's "Mic features" tick box (off unless ticked); without it the microphone is never used
-const micWanted=(()=>{try{return localStorage.getItem('mistMic')==='1'}catch(_){return false}})();
+let micWanted=(()=>{try{return localStorage.getItem('mistMic')==='1'}catch(_){return false}})();
 function startMic(){
   if(!micWanted){micAsked=true;micState='off (not ticked on the start screen)';micDone=true;return}
   if(micAsked)return;micAsked=true;
@@ -398,7 +398,7 @@ const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
 const TILT_RANGE=12,ROLL=.11;
 let tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
 // set on the start screen: the Tilt features tick box, and an optional calibrated silent angle
-const tiltWanted=(()=>{try{return localStorage.getItem('mistTilt')==='1'}catch(_){return false}})();
+let tiltWanted=(()=>{try{return localStorage.getItem('mistTilt')==='1'}catch(_){return false}})();
 const tiltCal=(()=>{try{const c=JSON.parse(localStorage.getItem('mistTiltCal')||'null');return c&&isFinite(c.b)&&isFinite(c.g)?c:null}catch(_){return null}})();
 if(tiltCal){nB=tiltCal.b;nG=tiltCal.g}
 function onTilt(e){
@@ -928,19 +928,39 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 checkStart();setTimeout(benchmark,300);
-window.__mist={touches,ghosts,get W(){return W},get H(){return H},get blow(){return blowEnv},get flute(){return fluteOn},get brass(){return Math.max(...brassW)},get mic(){return micState},get tilt(){return tiltEvents>0},get wiping(){return !!wipe}};
+// the introduction can switch the microphone or tilt on when they weren't ticked on the start screen;
+// a yes is saved, so the start screen's tick box is ticked too
+function enableMic(){
+  return new Promise(res=>{
+    micWanted=true;micAsked=false;micDone=false;startMic();
+    const t0=Date.now(),wait=()=>{if(micDone||Date.now()-t0>30000){const ok=micState==='on';try{localStorage.setItem('mistMic',ok?'1':'0')}catch(_){}res(ok)}else setTimeout(wait,100)};wait();
+  });
+}
+function enableTilt(){
+  return new Promise(res=>{
+    tiltWanted=true;tiltAsked=false;startTilt();
+    // wait a moment for readings: some phones and computers have no tilt sensor
+    setTimeout(()=>{const ok=tiltEvents>0;try{localStorage.setItem('mistTilt',ok?'1':'0')}catch(_){}res(ok)},1500);
+  });
+}
+window.__mist={enableMic,enableTilt,touches,ghosts,get W(){return W},get H(){return H},get blow(){return blowEnv},get flute(){return fluteOn},get brass(){return Math.max(...brassW)},get mic(){return micState},get tilt(){return tiltEvents>0},get wiping(){return !!wipe}};
 }
 </script>
 <style>
 #guide{position:fixed;left:50%;top:12%;width:max-content;transform:translate(-50%,-50%);max-width:min(84vw,420px);color:#dfe6f7;font:300 19px/1.4 system-ui,sans-serif;text-align:center;opacity:0;transition:opacity .45s;pointer-events:none}
 #guide.on{opacity:.85}
 #guide small{display:block;margin-top:6px;font-size:15px;opacity:.7}
+#ask{position:fixed;left:50%;top:30%;transform:translateX(-50%);display:flex;gap:12px;opacity:0;transition:opacity .45s;pointer-events:none}
+#ask.on{opacity:1;pointer-events:auto}
+#ask button{white-space:nowrap;font:16px system-ui,sans-serif;color:#dfe6f7;background:rgba(20,24,34,.85);border:1px solid rgba(214,226,255,.35);border-radius:10px;min-height:46px;padding:0 18px;cursor:pointer}
+#ask button.yes{border-color:rgba(214,226,255,.7)}
 #ring{position:fixed;width:72px;height:72px;margin:-36px 0 0 -36px;border:1.5px solid rgba(214,226,255,.55);border-radius:50%;opacity:0;transition:opacity .45s;pointer-events:none}
 #ring.on{opacity:.8;animation:pulse 2.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{transform:scale(.85)}50%{transform:scale(1.1)}}
 </style>
 <div id="ring"></div>
 <div id="guide"></div>
+<div id="ask"><button class="yes" type="button"></button><button class="no" type="button">Skip</button></div>
 <script>
 {
 // ---- guided introduction ---------------------------------------------------------
@@ -948,6 +968,7 @@ window.__mist={touches,ghosts,get W(){return W},get H(){return H},get blow(){ret
 // or a tap in the right place), then shows what they just heard, then moves on.
 // All notes are available throughout.
 const M=window.__mist,G=document.getElementById('guide'),RING=document.getElementById('ring');
+const ASK=document.getElementById('ask'),YES=ASK.querySelector('.yes'),NO=ASK.querySelector('.no');
 window.__extra=9;
 const tapAt=(fx,fy)=>({tap:[fx,fy]});
 // helpers over the sounding fingers
@@ -971,11 +992,17 @@ const steps=[
   {txt:'Lift all your fingers, then tap anywhere',tapAny:0},
   {txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand</small>',tapAny:1},
   {txt:'Now rest two fingers still,<small>and tap again</small>',tapAny:2,done:'Hear the notes rising? Each finger you hold down raises the note you tap.'},
-  // breath, voice and tilt: each is skipped if the phone isn't letting Mist use the microphone or tilt
+  // breath, voice and tilt: if the tick box on the start screen wasn't ticked, offer to switch it on here or skip
+  {offer:'mic',skip:()=>M.mic==='on',txt:'The next part uses the microphone.<small>Nothing is recorded or sent: Mist only listens on your phone</small>',yes:'Allow microphone',
+   on:'Microphone on.',fail:'The microphone wasn\u2019t allowed, so this part is skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.',
+   skipped:'Skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.'},
   {txt:'Make a soft \u201cshhh\u201d sound<small>then a louder one</small>',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'A \u201cshhh\u201d brings mist up from the bottom and makes the wind. Softly for a wisp, louder for a rush.'},
   {txt:'Sing a note, and while you sing, draw a V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
   {txt:'Try singing while you draw',skip:()=>M.mic!=='on'||!M.flute,timeout:20,need:3,ok:()=>live().length>0},
   {txt:'To switch the flute off, sing while you draw a ^',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},
+  {offer:'tilt',skip:()=>M.tilt,txt:'The next part uses tilting your phone.',yes:'Allow tilt',
+   on:'Tilt on. You can set a comfortable silent angle with Calibrate on the home screen.',fail:'This phone isn\u2019t sending tilt readings, so this part is skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.',
+   skipped:'Skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.'},
   {txt:'Hold your phone comfortably, then tilt it well over to one side',skip:()=>!M.tilt,timeout:25,need:1,ok:()=>M.brass>.35,done:'Each side plays its own brass note, and tilting to a corner plays two together.'},
   {txt:'That\u2019s everything.<small>Play freely</small>',end:true}
 ];
@@ -995,6 +1022,8 @@ function next(){
   if(s.skip&&s.skip()){next();return}
   say(s.txt,s.pos);
   RING.classList.remove('on');
+  ASK.classList.remove('on');
+  if(s.offer){YES.textContent=s.yes;setTimeout(()=>{if(steps[i]===s&&phase==='show')ASK.classList.add('on')},450)}
   if(s.tap)setTimeout(()=>{RING.style.left=(s.tap[0]*100)+'%';RING.style.top=(s.tap[1]*100)+'%';RING.classList.add('on')},450);
   phase='show';
   if(s.end){setTimeout(()=>{G.classList.remove('on');phase='over'},4500)}
@@ -1003,7 +1032,7 @@ function complete(){
   const s=steps[i];RING.classList.remove('on');
   // explanations always show at the top centre, clear of fingers and screen edges
   if(s.done&&s.doneDelay){G.classList.remove('on');phase='wait';hold=s.doneDelay;return}
-  if(s.done){phase='done';say(s.done);hold=3.2}else{phase='gap';hold=.5}
+  if(s.done){phase='done';say(s.done);hold=s.offer?(s.done.length>40?6:2.5):3.2}else{phase='gap';hold=.5}
 }
 window.__tap=(x,y)=>{
   const s=steps[i];if(!s||phase!=='show')return;
@@ -1017,12 +1046,23 @@ window.__tap=(x,y)=>{
   const d=Math.hypot(x-s.tap[0]*M.W,y-s.tap[1]*M.H);
   if(d<Math.max(70,Math.min(M.W,M.H)*.22))complete();
 };
+// the offer buttons: never play a note, and answer the current offer
+for(const ev of ['pointerdown','pointerup'])ASK.addEventListener(ev,e=>e.stopPropagation());
+function answer(yes){
+  const s=steps[i];if(!s||!s.offer||phase!=='show')return;
+  ASK.classList.remove('on');phase='asking';
+  if(!yes){s.done=s.skipped;complete();return}
+  (s.offer==='mic'?M.enableMic():M.enableTilt()).then(ok=>{s.done=ok?s.on:s.fail;complete()});
+}
+YES.addEventListener('click',()=>answer(true));
+NO.addEventListener('click',()=>answer(false));
 window.__fling=()=>{const s=steps[i];if(s&&phase==='show'&&s.fling)complete()};
 window.__tut=(now,dt)=>{
   const s=steps[i];if(!s)return;
   if(phase==='wait'){if((hold-=dt)<=0){phase='done';say(s.done);hold=3.6}return}
   if(phase==='done'||phase==='gap'){if((hold-=dt)<=0)next();return}
   if(phase!=='show'||s.end)return;
+  if(s.offer){if((age+=dt)>45){ASK.classList.remove('on');s.done=s.skipped;complete()}return}
   if((age+=dt)>(s.timeout||TIMEOUT)){complete();return}
   if(!s.ok)return;
   acc=s.ok()?acc+dt:Math.max(0,acc-dt*.5);

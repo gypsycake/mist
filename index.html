@@ -167,6 +167,8 @@ function openPage(href){
   setTimeout(()=>{try{game.focus()}catch(_){}},100);
 }
 function closePage(){
+  // the intro may have switched mic or tilt on: show that in the tick boxes
+  box.checked=get();tbox.checked=tget();calBtn.hidden=!tbox.checked;
   game.style.display='none';game.src='about:blank';
   if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen().catch(()=>{});
 }

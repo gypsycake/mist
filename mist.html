@@ -263,7 +263,7 @@ const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_CONF=.5;
 // It counts once that high band is louder than SHH_DB, and at least SHH_RATIO of the sound is up there;
 // strength then builds over the next SHH_RANGE dB. Low rumbles (blowing on the mic) and Mist's own
 // sounds sit lower, so they don't set it off.
-const SHH_LO=2500,SHH_HI=8000,SHH_DB=-62,SHH_RANGE=16,SHH_RATIO=.6;
+const SHH_LO=2500,SHH_HI=8000,SHH_DB=-70,SHH_RANGE=16,SHH_RATIO=.6;
 let fbuf=null,shhDb=-120,shhRatio=0;
 function hiss(){
   if(!fbuf||fbuf.length!==micAn.frequencyBinCount)fbuf=new Float32Array(micAn.frequencyBinCount);

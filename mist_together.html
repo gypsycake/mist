@@ -25,13 +25,17 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
 </style>
 <noscript><div id="tip">This viewer can't play Mist. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div></noscript>
 <style>
-#mp{position:fixed;top:calc(14px + env(safe-area-inset-top));left:0;right:0;text-align:center;color:#cfd6ea;font:13px/1.4 system-ui,sans-serif;opacity:.65;pointer-events:none;transition:opacity 1s}
+#mp{position:fixed;top:calc(14px + env(safe-area-inset-top));left:0;right:0;padding:0 56px;text-align:center;color:#cfd6ea;font:13px/1.4 system-ui,sans-serif;opacity:.65;pointer-events:none;transition:opacity 1s}
 #mp[hidden],#mp [hidden]{display:none}#mp.off{opacity:.2}
 #inv{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
 #mp input,#mp button{pointer-events:auto;font:14px system-ui,sans-serif;color:#cfd6ea;background:#111;border:1px solid #333;border-radius:8px;padding:8px 10px;min-height:40px}
 #mp input{width:min(260px,70vw);-webkit-user-select:text;user-select:text}
 #mp button{cursor:pointer}
+#eye{position:fixed;top:calc(10px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left));z-index:10;width:40px;height:40px;padding:8px;border:0;background:none;color:#cfd6ea;opacity:.45;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#eye svg{width:24px;height:24px;display:block}#eye .shut{display:none}
+body.nopanel #mp{visibility:hidden}body.nopanel #eye .open{display:none}body.nopanel #eye .shut{display:block}
 </style>
+<button id="eye" type="button" aria-label="Hide the invite bar" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><g class="open"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></g><g class="shut"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/></g></svg></button>
 <div id="mp" hidden><span id="who">Connecting…</span><span id="inv" hidden><input id="link" readonly aria-label="Invite link"><button id="copy" type="button">Copy invite link</button></span></div>
 <div id="tip" hidden>This viewer may not play Mist's sound or go full screen. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div>
 <script>
@@ -671,6 +675,11 @@ document.getElementById('copy').addEventListener('click',async e=>{
 });
 // stop taps on the invite bar from also playing a note
 for(const ev of ['pointerdown','pointerup'])mpEl.addEventListener(ev,e=>e.stopPropagation());
+// eye button, top left: hides and shows the invite bar (shown to start with)
+const eyeEl=document.getElementById('eye');
+for(const ev of ['pointerdown','pointerup'])eyeEl.addEventListener(ev,e=>e.stopPropagation());
+eyeEl.addEventListener('click',()=>{const off=document.body.classList.toggle('nopanel');
+  eyeEl.setAttribute('aria-pressed',off);eyeEl.setAttribute('aria-label',off?'Show the invite bar':'Hide the invite bar')});
 function loadPeer(urls){
   return new Promise(res=>{
     if(window.Peer)return res(true);

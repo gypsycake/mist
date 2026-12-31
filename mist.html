@@ -397,10 +397,14 @@ const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
 // ---- tilt: measured from how you hold the phone (the neutral pose slowly follows your grip) ----
 const TILT_RANGE=12,ROLL=.11;
 let tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
+// set on the start screen: the Tilt features tick box, and an optional calibrated silent angle
+const tiltWanted=(()=>{try{return localStorage.getItem('mistTilt')==='1'}catch(_){return false}})();
+const tiltCal=(()=>{try{const c=JSON.parse(localStorage.getItem('mistTiltCal')||'null');return c&&isFinite(c.b)&&isFinite(c.g)?c:null}catch(_){return null}})();
+if(tiltCal){nB=tiltCal.b;nG=tiltCal.g}
 function onTilt(e){
   if(e.beta==null||e.gamma==null)return;tiltEvents++;
   if(nB===null){nB=e.beta;nG=e.gamma}
-  nB+=(e.beta-nB)*.0008;nG+=(e.gamma-nG)*.0008;
+  if(!tiltCal){nB+=(e.beta-nB)*.0008;nG+=(e.gamma-nG)*.0008} // calibrated: the silent angle stays put
   const r=Math.PI/180,n=x=>{const v=Math.sin(x)/Math.sin(TILT_RANGE*r),a=Math.abs(v);return a<.08?0:Math.sign(v)*Math.min(1,(a-.08)/.92)};
   const gx=n((e.gamma-nG)*r),gy=n((e.beta-nB)*r);
   const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*r;
@@ -412,8 +416,9 @@ function onTilt(e){
 }
 function startTilt(){
   if(tiltAsked)return;tiltAsked=true;
+  if(!tiltWanted){tiltState='off (not ticked on the start screen)';return}
   const D=window.DeviceOrientationEvent;if(!D){tiltState='not available';return}
-  const go=()=>{tiltState='on';addEventListener('deviceorientation',onTilt)};
+  const go=()=>{tiltState=tiltCal?'on (calibrated)':'on';addEventListener('deviceorientation',onTilt)};
   // listen whatever the permission answer is: some browsers say no but still send readings
   if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{go();if(p!=='granted')tiltState='said '+p}).catch(()=>{go();tiltState='permission error'});
   else go();

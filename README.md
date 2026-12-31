@@ -28,6 +28,8 @@ Best on a phone, in Chrome or Safari, with the sound up (or headphones). Tick **
 - **Singing while drawing a V** switches on a pan flute that follows your voice and moves the notes into your key; singing while drawing a ^ switches it off.
 - **Tilting the phone** rolls the mist downhill and plays a brass note for each side (two together at the corners).
 
+The microphone and tilt features are off until you tick **Mic features** or **Tilt features** on the start screen. With tilt ticked, **Calibrate** lets you set the angle where tilt stays silent; without it, the silent angle slowly follows how you hold the phone.
+
 Mist together has no microphone or tilt features.
 
 ## Files

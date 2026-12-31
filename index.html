@@ -15,11 +15,17 @@ html,body{margin:0;background:#000;overflow:hidden;-webkit-tap-highlight-color:t
 body{height:100vh;height:100dvh;display:flex;flex-direction:column;color:var(--ink);font-family:system-ui,-apple-system,sans-serif;
   padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #mic{flex:none;display:flex;flex-direction:column;align-items:center;padding:8px 16px 4px;font-size:15px;color:rgba(214,226,255,.72)}
+#row{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:0 4px}
 #mic label{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;cursor:pointer}
 #mic input{appearance:none;-webkit-appearance:none;width:22px;height:22px;margin:0;border:1.5px solid rgba(214,226,255,.55);border-radius:6px;display:grid;place-items:center;background:transparent}
 #mic input:checked{background:rgba(214,226,255,.85);border-color:rgba(214,226,255,.85)}
 #mic input:checked::after{content:'';width:6px;height:11px;border:solid #000;border-width:0 2.5px 2.5px 0;transform:translateY(-1px) rotate(45deg)}
 #mic input:focus-visible{outline:2px solid rgba(214,226,255,.8);outline-offset:3px}
+#cal{font:inherit;font-size:14px;color:rgba(214,226,255,.8);background:transparent;border:1px solid rgba(214,226,255,.35);border-radius:8px;min-height:36px;padding:0 12px;margin-left:2px;cursor:pointer}
+#cal[hidden],#calpage[hidden]{display:none}
+#calpage{position:fixed;inset:0;z-index:11;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:32px;text-align:center;font-weight:300;cursor:pointer;-webkit-user-select:none;user-select:none}
+#calpage p{max-width:22em;font-size:clamp(19px,5.4vw,26px);line-height:1.4;color:var(--ink)}
+#calpage small{font-size:15px;color:rgba(214,226,255,.6)}
 #note{font-size:13px;color:rgba(214,226,255,.55);min-height:1.2em;text-align:center}
 nav{flex:1;min-height:0;display:grid;grid-template-rows:1fr 1fr 1fr}
 nav a{display:grid;place-items:center;text-decoration:none;color:var(--ink);font:200 clamp(30px,9vw,46px)/1 system-ui,-apple-system,sans-serif;letter-spacing:.02em;transition:background .6s;border-top:1px solid rgba(214,226,255,.12)}
@@ -37,7 +43,7 @@ nav a:focus-visible{outline:none;background:rgba(214,226,255,.05)}
 </style>
 </head>
 <body>
-<div id="mic"><label><input type="checkbox" id="micbox">Mic features</label><div id="note"></div></div>
+<div id="mic"><div id="row"><label><input type="checkbox" id="micbox">Mic features</label><label><input type="checkbox" id="tiltbox">Tilt features</label><button id="cal" type="button" hidden>Calibrate</button></div><div id="note"></div></div>
 <nav>
   <a href="mist_introduction.html"><span>Intro</span></a>
   <a href="mist.html"><span>Mist</span></a>
@@ -45,6 +51,7 @@ nav a:focus-visible{outline:none;background:rgba(214,226,255,.05)}
 </nav>
 <div id="lvl">Checking this phone…</div>
 <div id="chk"></div>
+<div id="calpage" hidden><p>Hold your phone at a comfortable angle. This is the angle where the tilt features stay silent.</p><small id="calmsg">Tap the screen when you’re happy to set it.</small></div>
 <iframe id="game" title="Mist" allow="microphone; fullscreen; autoplay; accelerometer; gyroscope; clipboard-write"></iframe>
 <script>
 {
@@ -61,6 +68,43 @@ box.addEventListener('change',()=>{
     st.getTracks().forEach(t=>t.stop()); // only asking permission here; nothing is listened to on this screen
     set(true);note.textContent='On: say \u201cshhh\u201d, and sing while drawing a V.';
   }).catch(()=>{box.checked=false;set(false);note.textContent='The microphone wasn\u2019t allowed, so mic features stay off.'});
+});
+
+// ---- Tilt features: off by default; ticking asks for motion permission where the phone needs it ----
+const tbox=document.getElementById('tiltbox'),calBtn=document.getElementById('cal'),calPage=document.getElementById('calpage'),calMsg=document.getElementById('calmsg');
+const tget=()=>{try{return localStorage.getItem('mistTilt')==='1'}catch(_){return false}};
+const tset=v=>{try{localStorage.setItem('mistTilt',v?'1':'0')}catch(_){}};
+const hasCal=()=>{try{return !!localStorage.getItem('mistTiltCal')}catch(_){return false}};
+tbox.checked=tget();calBtn.hidden=!tbox.checked;
+function askMotion(){
+  const D=window.DeviceOrientationEvent;
+  if(!D)return Promise.resolve(false);
+  if(typeof D.requestPermission==='function')return D.requestPermission().then(p=>p==='granted').catch(()=>false);
+  return Promise.resolve(true);
+}
+tbox.addEventListener('change',()=>{
+  if(!tbox.checked){tset(false);calBtn.hidden=true;note.textContent='';return}
+  if(!window.DeviceOrientationEvent){tbox.checked=false;note.textContent='This browser has no tilt sensor access.';return}
+  askMotion().then(ok=>{
+    if(!ok){tbox.checked=false;tset(false);note.textContent='Tilt wasn\u2019t allowed, so tilt features stay off.';return}
+    tset(true);calBtn.hidden=false;
+    note.textContent=hasCal()?'On, with your calibrated angle.':'On: tilt to roll the mist and play brass. Calibrate is optional.';
+  });
+});
+// calibrate: a full-screen page; the angle you hold the phone at when you tap becomes the silent angle
+let calReading=null;
+const onCal=e=>{if(e.beta!=null&&e.gamma!=null)calReading={b:e.beta,g:e.gamma}};
+calBtn.addEventListener('click',()=>{
+  askMotion().then(()=>{
+    calReading=null;calMsg.textContent='Tap the screen when you\u2019re happy to set it.';
+    addEventListener('deviceorientation',onCal);calPage.hidden=false;
+  });
+});
+calPage.addEventListener('click',()=>{
+  if(!calReading){calMsg.textContent='No tilt readings yet. Move the phone a little, then tap again.';return}
+  removeEventListener('deviceorientation',onCal);
+  try{localStorage.setItem('mistTiltCal',JSON.stringify({b:calReading.b,g:calReading.g,t:Date.now()}))}catch(_){}
+  calPage.hidden=true;note.textContent='Calibrated. Tilt features stay silent at that angle.';
 });
 
 // ---- quality check on arrival: the same sound and visual checks Mist uses, saved for the pages ----

@@ -1039,7 +1039,7 @@ function highest(){
 }
 let burst=null,lastEnd=-1,lastMag=0,lastStartT=-9,lastTop=0;
 // bell volumes (half what they were): bellAmp(0..1) for sized bells, BELL_FIXED for a single flick
-const bellAmp=s=>.02+.11*Math.pow(s,1.2),BELL_FIXED=.065;
+const bellAmp=s=>.014+.078*Math.pow(s,1.2),BELL_FIXED=.046; // about 3 dB quieter than before
 const live=new Set();
 // --- circling: moving the phone round in a circle rings round a set of bells, one each eighth of a turn, at the
 // speed of the circling; reversing the circle reverses the order. In the plane of the screen it rings round the
@@ -1134,7 +1134,7 @@ function bellTick(){
   }
   // after the strike the bell rings out, fading gradually while you keep moving
   if(!burst.ringing&&now-burst.t0>.03){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
-  {const str=(burst.amp-.02)/.11;burst.rp.str=.2+.8*str;burst.rp.life=1.9+1.6*str}
+  {const str=(burst.amp-.014)/.078;burst.rp.str=.2+.8*str;burst.rp.life=1.9+1.6*str}
   // this push is over once it eases off (below B_OFF, or under half its peak, as when flicking back and forth)
   if(mag>burst.top)burst.top=mag;
   if(mag<B_OFF||(now-burst.t0>.05&&mag<.5*burst.top)){
@@ -1288,7 +1288,7 @@ function tick(now){
   if(ac&&started){
     if(!drone||drone.ac!==ac)drone=makeDrone();
     const ct=ac.currentTime;
-    drone.g.gain.setTargetAtTime(faceDn*.12*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still; about 3 dB quieter than before
+    drone.g.gain.setTargetAtTime(faceDn*.085*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still; about 3 dB quieter than before
     // the thumb's note follows how fast the phone moves: faint when still, full when moving fast
     noteGain=.08+1.0*Math.pow(spd,1.2); // faint when still, well above the brass when moving
     drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush

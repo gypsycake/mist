@@ -929,7 +929,8 @@ requestAnimationFrame(frame);
 checkStart();setTimeout(benchmark,300);
 // ===== Mist dance (dev) ==============================================================
 // Everything from Mist is switched off except tilt (rolling mist and brass, exactly as in Mist). Added:
-//  - bells from quick movements, their note set by which edge or corner of the phone is highest: louder the harder the acceleration, ringing on longer the longer the movement;
+//  - bells from quick movements, their note set by which edge or corner of the phone is highest; a bright strike
+//    that quickly rounds off and fades gradually (more slowly while you keep moving): louder the harder the acceleration, ringing on longer the longer the movement;
 //    silent while any finger is on the screen
 //  - Mist's soft shush while the phone faces down (off when it faces any other way), stronger and brighter the faster you move
 //  - the thumb's note gets louder the faster the phone moves
@@ -1016,7 +1017,10 @@ function bellTick(){
       const k=highest(),fs=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
       // low notes voiced like Mist's lowest bell, with strong overtones so small phone speakers carry them
       const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
-        const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a/fs.length**.5;if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
+        const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
+        // the strike is bright, then the overtones die away quickly and leave a rounder tone
+        const a0=a/fs.length**.5;og.gain.setValueAtTime(a0,now);if(m>1)og.gain.setTargetAtTime(a0*.08,now+.03,.3/Math.sqrt(m));
+        if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
       const ci=PLACE_CI[k];
       const rp={x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2,life:2.2};ripples.push(rp);while(ripples.length>VL.maxRip*2)ripples.shift();
       burst={g,os,peak:mag,t0:now,rp,amp:0};live.add(burst);
@@ -1025,15 +1029,17 @@ function bellTick(){
     }
     return;
   }
-  // the bell grows with the movement's peak, and holds (slowly fading) while the movement goes on
-  if(mag>burst.peak)burst.peak=mag;
+  // the strike grows with the movement's peak over its first moment; after that the bell rings out,
+  // fading gradually while you keep moving
+  const early=now-burst.t0<.15;
+  if(early&&mag>burst.peak)burst.peak=mag;
   const str=Math.min(1,(burst.peak-B_ON)/(B_FULL-B_ON)),amp=.04+.22*Math.pow(str,1.2);
-  if(amp>burst.amp){burst.amp=amp;burst.g.gain.setTargetAtTime(amp,now,.008)}
-  else burst.g.gain.setTargetAtTime(amp*.55,now,1.5);
+  if(early){if(amp>burst.amp){burst.amp=amp;burst.g.gain.setTargetAtTime(amp,now,.008)}}
+  else if(!burst.ringing){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
   burst.rp.str=.2+.8*str;burst.rp.life=Math.max(burst.rp.life,1.9+1.6*str);
   if(mag<B_OFF){
-    // released: rings on longer after a longer movement (about 1 s after a flick, up to about 2.5 s)
-    const b=burst,dur=now-b.t0,tc=.18+.32*Math.min(1,dur/.8);
+    // the movement has stopped: the bell keeps ringing out, fading a little faster (gone in about 4 s)
+    const b=burst,tc=.9;
     b.g.gain.cancelScheduledValues(now);b.g.gain.setValueAtTime(b.g.gain.value,now);b.g.gain.setTargetAtTime(0,now,tc);
     b.os.forEach(o=>{try{o.stop(now+tc*6)}catch(_){}});
     setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},tc*6000+200);

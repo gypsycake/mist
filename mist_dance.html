@@ -990,7 +990,8 @@ st.addEventListener('click',()=>{
 // Every bell, brass and thumb note is in A major pentatonic (A B C# E F#), which has no semitones, so any of them
 // can sound together without clashing. Each place gets an equal 45° slice of tilt direction.
 // The place is read only while the phone isn't moving fast, so the flick itself (in any direction) doesn't
-// change it: whichever corner or side is lowest just before the flick's movement starts sets the note.
+// change it: whichever corner or side is lowest just before the flick's movement starts sets the note. When
+// the phone is nearly flat, the direction of the flick sets it instead.
 const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
 const PLACE_F=[[277.18],[369.99],[220],[659.25],[246.94],[554.37],[329.63],[440]];
 const PLACE_CI=[2,6,0,7,3,8,5,4];
@@ -1005,12 +1006,19 @@ addEventListener('deviceorientation',e=>{
   const r=Math.PI/180,dnv=(b,g)=>[Math.sin(g*r)*Math.cos(b*r),Math.sin(b*r)];
   const d=dnv(e.beta,e.gamma),c=dnv(nB??0,nG??0),fd=Math.abs(e.beta)>90?-1:1; // face down, the calibration offset flips over
   const dx=d[0]-fd*c[0],dy=d[1]-fd*c[1];
-  if(Math.hypot(dx,dy)<.1)return; // within about 6° of flat: nothing clearly tipped down, keep the last note
-  hist.push([now,((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8]);while(hist.length&&now-hist[0][0]>3000)hist.shift();
+  // within about 6° of flat nothing is clearly tipped down: noted as -1, and the flick's direction is used instead
+  hist.push([now,Math.hypot(dx,dy)<.1?-1:((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8]);while(hist.length&&now-hist[0][0]>3000)hist.shift();
 });
 // the place that was lowest just before the flick's movement began (no need to hold it for any time)
+// when the phone was nearly flat, the note comes from the direction of the flick instead (flick towards the top
+// for the top's note, towards a corner for that corner's)
 function highest(){
-  for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=moveStart){place=hist[i][1];break}
+  let p=null;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=moveStart){p=hist[i][1];break}
+  if(p===-1||p===null&&hist.length&&hist[hist.length-1][1]===-1){
+    // the phone's x is the screen's x; the phone's y points up the screen (so it's flipped for screen y)
+    if(Math.hypot(ax,ay)>.5)p=((Math.round(Math.atan2(-ay,ax)/(Math.PI/4))%8)+8)%8;else p=place;
+  }
+  if(p!==null&&p>=0)place=p;
   return place;
 }
 let burst=null;

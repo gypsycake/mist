@@ -6,10 +6,11 @@ A calm touch-and-sound toy for phones. The screen is black; touch it and soft mi
 
 ## Play
 
-- **Start screen:** https://gypsycake.github.io/mist/ (choose Intro, Mist or Mist together)
+- **Start screen:** https://gypsycake.github.io/mist/ (choose Intro, Mist, Mist together or Mist dance)
 - **Guided introduction:** https://gypsycake.github.io/mist/mist_introduction.html
 - **Mist:** https://gypsycake.github.io/mist/mist.html
 - **Mist together (play with others):** https://gypsycake.github.io/mist/mist_together.html
+- **Mist dance (hold the phone and move):** https://gypsycake.github.io/mist/mist_dance.html
 
 Best on a phone, in Chrome or Safari, with the sound up (or headphones). Tick **Mic features** on the start screen to use the "shhh" and singing controls; the microphone is never used otherwise.
 
@@ -32,12 +33,15 @@ The microphone and tilt features are off until you tick **Mic features** or **Ti
 
 Mist together has no microphone or tilt features.
 
+Mist dance reacts only to how the phone moves: moving more brings up the drone and the mist, sharp moves ring bells with ripples, and swinging or spinning the phone makes a whoosh, throws and swirls the mist and brightens the drone. Add `#debug` to see the readings.
+
 ## Files
 
 - `index.html` – start screen
 - `mist.html` – Mist
 - `mist_introduction.html` – step-by-step introduction
 - `mist_together.html` – Mist together (multiplayer)
+- `mist_dance.html` – Mist dance (motion only)
 - `mist_lite.html` – test page for the sound and visual quality levels
 - `soundtest.html` – sound test page
 

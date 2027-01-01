@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<!-- Produced by gypsycake using Claude Opus 5.5, 1 January 2027 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Mist dance</title>
+<style>
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;color:#dfe6f7;font:300 clamp(20px,5.6vw,28px)/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer}
+#start small{font-size:15px;opacity:.6;max-width:22em}
+#start.gone{opacity:0;pointer-events:none}
+#msg{position:fixed;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));text-align:center;color:rgba(214,226,255,.6);font:300 15px system-ui,sans-serif;padding:0 24px;transition:opacity .8s;opacity:0;pointer-events:none}
+#dbg{position:fixed;left:8px;top:8px;color:#9fb0d8;font:12px/1.35 ui-monospace,monospace;white-space:pre;pointer-events:none;display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="start">Hold your phone and dance<small>Move to bring up the mist and sound, make sharp moves to ring bells, and swing or spin to sweep the mist. Tap to start.</small></div>
+<div id="msg"></div>
+<div id="dbg"></div>
+<script>
+{
+// Mist dance: reacts only to how the phone moves.
+//  energy (how vigorously you move)   -> the drone's loudness and how much mist rises
+//  hits (sharp jolts, direction changes) -> a bell note and a ripple
+//  swings and spins (how fast it turns) -> a whoosh, mist thrown the way you swing, a swirl and a brighter drone
+const PAL=[[214,226,255],[150,180,255],[130,220,205],[190,165,255],[255,170,200],[255,210,150],[160,235,180],[140,210,255],[235,160,240],[255,185,160]];
+const cv=document.getElementById('c'),cx=cv.getContext('2d'),startEl=document.getElementById('start'),msg=document.getElementById('msg'),dbg=document.getElementById('dbg');
+const DEBUG=/debug/.test(location.hash+location.search);if(DEBUG)dbg.style.display='block';
+// visual level from the start screen's check (0 light, 1 medium, 2 full)
+let VL=2;try{const st=JSON.parse(localStorage.getItem('mistLevels')||'null');if(st&&Number.isInteger(st.v))VL=st.v}catch(_){}
+const CAP=[260,520,900][VL],DPR=Math.min(devicePixelRatio||1,[1,1.5,2][VL]);
+let W=0,H=0;
+function size(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0)}
+size();addEventListener('resize',size);
+
+// ---- tuning ----
+const E_FULL=7;          // m/s² of movement (gravity removed) that counts as full energy
+const HIT_AT=11,HIT_FULL=26,HIT_GAP=200; // a jolt above HIT_AT m/s² rings a bell; full strength at HIT_FULL; at most one per 200 ms
+const SWING_FULL=360;    // deg/s of turning that counts as a full swing
+const NOTES=[220,246.94,277.18,329.63,369.99,440,493.88,554.37,659.25,739.99,880]; // A major pentatonic
+
+// ---- motion ----
+let energy=0,eTarget=0,swing=0,spin=0,swX=0,swY=0,hits=0,lastHit=0,events=0,grav=null,prevMag=0,rising=false,peak=0;
+function onMotion(e){
+  events++;
+  let ax,ay,az;
+  const a=e.acceleration;
+  if(a&&a.x!=null){ax=a.x;ay=a.y;az=a.z}
+  else{const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;
+    // no separate reading without gravity: take gravity out with a slow average
+    if(!grav)grav={x:g.x,y:g.y,z:g.z};const k=.08;grav.x+=(g.x-grav.x)*k;grav.y+=(g.y-grav.y)*k;grav.z+=(g.z-grav.z)*k;
+    ax=g.x-grav.x;ay=g.y-grav.y;az=g.z-grav.z}
+  const mag=Math.hypot(ax,ay,az);
+  eTarget=Math.min(1,mag/E_FULL);
+  // hits: the top of a sharp peak in the jolt
+  const now=performance.now();
+  if(mag>HIT_AT){if(mag>prevMag){rising=true;peak=mag}}
+  if(rising&&mag<prevMag){rising=false;if(now-lastHit>HIT_GAP){lastHit=now;hit(Math.min(1,(peak-HIT_AT)/(HIT_FULL-HIT_AT)),ax,ay)}}
+  prevMag=mag;
+  const r=e.rotationRate;
+  if(r){const rb=r.beta||0,rg=r.gamma||0,ra=r.alpha||0;
+    // swinging: turning about the phone's width or height; spinning: turning about the screen's axis
+    swX=rg/SWING_FULL;swY=rb/SWING_FULL;
+    swing=Math.min(1,Math.hypot(rb,rg)/SWING_FULL);spin=Math.min(1,Math.abs(ra)/SWING_FULL)*Math.sign(ra)}
+}
+
+// ---- sound ----
+let ac=null,master=null,pad=null,padF=null,padG=null,pan=null,whoosh=null,echo=null;
+function setP(p,v,tc){p.setTargetAtTime(v,ac.currentTime,tc)}
+function initAudio(){
+  if(ac)return;
+  ac=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});
+  const lim=ac.createDynamicsCompressor();lim.threshold.value=-10;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;lim.connect(ac.destination);
+  master=ac.createGain();master.gain.value=.9;master.connect(lim);
+  // a soft echo (cheap in place of reverb)
+  echo=ac.createDelay(1);echo.delayTime.value=.32;const fb=ac.createGain();fb.gain.value=.38;const el=ac.createBiquadFilter();el.type='lowpass';el.frequency.value=2200;
+  echo.connect(el);el.connect(fb);fb.connect(echo);const ew=ac.createGain();ew.gain.value=.45;el.connect(ew);ew.connect(master);
+  // the drone: A, E and A, gently detuned
+  padG=ac.createGain();padG.gain.value=0;padF=ac.createBiquadFilter();padF.type='lowpass';padF.frequency.value=500;padF.Q.value=.7;
+  pan=ac.createStereoPanner?ac.createStereoPanner():null;
+  padG.connect(padF);if(pan){padF.connect(pan);pan.connect(master);pan.connect(echo)}else{padF.connect(master);padF.connect(echo)}
+  pad=[[110,'triangle',.5],[110,'sine',.5,4],[164.81,'triangle',.3],[220,'sine',.35,-5],[330,'sine',.12]].map(([f,t,g,d])=>{
+    const o=ac.createOscillator(),og=ac.createGain();o.type=t;o.frequency.value=f;o.detune.value=d||0;og.gain.value=g;o.connect(og);og.connect(padG);o.start();return o});
+  // the whoosh: filtered noise for swings
+  const nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=.9;bp.frequency.value=600;
+  const wg=ac.createGain();wg.gain.value=0;ns.connect(bp);bp.connect(wg);wg.connect(master);ns.start();whoosh={g:wg,bp};
+}
+function bell(f,str){
+  if(!ac)return;const t=ac.currentTime,g=ac.createGain(),amp=.05+.25*str*str;
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);g.gain.exponentialRampToValueAtTime(.0005,t+2.4+1.4*str);
+  g.connect(master);g.connect(echo);
+  for(const [m,a] of [[1,1],[2.76,.35+.3*str],[5.4,.12+.2*str]]){const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+4.2)}
+  setTimeout(()=>g.disconnect(),4500);
+}
+
+// ---- visuals ----
+const cloud=[],rings=[];
+let ci=0,wx=.5,wy=.55,wt=Math.random()*100,swirl=0;
+function puff(x,y,c,vx,vy,big){if(cloud.length>=CAP)cloud.shift();cloud.push({x,y,vx,vy,r:(big?26:12)+Math.random()*18,life:0,max:2.6+Math.random()*2.4,c})}
+function hit(str,ax,ay){
+  hits++;let k;do{k=Math.floor(Math.random()*NOTES.length)}while(NOTES.length>1&&k===hit.last);hit.last=k;
+  bell(NOTES[k],str);
+  const c=PAL[(k+1)%PAL.length],x=W*(.2+.6*Math.random()),y=H*(.2+.6*Math.random());
+  rings.push({x,y,c,age:0,str,life:2+1.6*str});if(rings.length>12)rings.shift();
+  // a burst of mist thrown the way the phone jolted
+  const n=Math.round(6+14*str);for(let i=0;i<n;i++){const a=Math.random()*6.283,s=40+160*str*Math.random();puff(x,y,c,Math.cos(a)*s-ax*12,Math.sin(a)*s+ay*12,false)}
+}
+let last=performance.now(),started=false;
+function frame(now){
+  requestAnimationFrame(frame);
+  const dt=Math.min(.05,(now-last)/1000);last=now;
+  // energy rises quickly and settles slowly
+  energy+=(eTarget-energy)*Math.min(1,dt*(eTarget>energy?6:1.2));
+  eTarget*=Math.exp(-dt*3); // readings stop when the phone is still on some phones
+  swirl+=(spin-swirl)*Math.min(1,dt*3);
+  if(ac&&started){
+    setP(padG.gain,.015+.2*Math.pow(energy,1.3),.15);
+    setP(padF.frequency,380+2600*Math.abs(swirl)+900*energy,.12);
+    if(pan)setP(pan.pan,Math.max(-.8,Math.min(.8,swX*1.4)),.1);
+    setP(whoosh.g.gain,.11*Math.pow(swing,1.6),.06);setP(whoosh.bp.frequency,400+2200*swing,.08);
+  }
+  // the mist rises from a slowly wandering point, more when you move more
+  wt+=dt*(.08+.4*energy);wx=.5+.28*Math.sin(wt*.9)+.08*Math.sin(wt*2.3);wy=.55+.2*Math.sin(wt*.7+1.3);
+  if(started){const rate=energy*energy*110*dt*(VL?1:.6);let n=Math.floor(rate)+(Math.random()<rate%1?1:0);
+    if(energy>.02)ci=(ci+dt*.15)%PAL.length;
+    while(n--)puff(W*wx+(Math.random()-.5)*60,H*wy+(Math.random()-.5)*60,PAL[Math.floor(ci)],(Math.random()-.5)*30,-20-50*energy,true)}
+  cx.globalCompositeOperation='source-over';cx.fillStyle='#000';cx.fillRect(0,0,W,H);cx.globalCompositeOperation='lighter';
+  // swings throw the mist, spins swirl it round the centre
+  const pushX=swX*520,pushY=-swY*520,ccx=W/2,ccy=H/2;
+  for(let i=cloud.length-1;i>=0;i--){const p=cloud[i];p.life+=dt;if(p.life>p.max){cloud.splice(i,1);continue}
+    const dx=p.x-ccx,dy=p.y-ccy;
+    p.vx+=(pushX-dy*swirl*1.6)*dt;p.vy+=(pushY+dx*swirl*1.6)*dt;
+    const k=Math.exp(-dt*1.4);p.vx*=k;p.vy*=k;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=dt*14;
+    const u=p.life/p.max,a=.11*Math.sin(Math.PI*u)*(VL?1:1.3);
+    const g=cx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r);g.addColorStop(0,`rgba(${p.c},${a})`);g.addColorStop(1,`rgba(${p.c},0)`);
+    cx.fillStyle=g;cx.fillRect(p.x-p.r,p.y-p.r,p.r*2,p.r*2)}
+  for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;if(r.age>r.life){rings.splice(i,1);continue}
+    const u=r.age/r.life,R=20+u*Math.min(W,H)*(.35+.3*r.str);
+    cx.strokeStyle=`rgba(${r.c},${(1-u)*(1-u)*(.25+.45*r.str)})`;cx.lineWidth=1.5+2*r.str*(1-u);cx.beginPath();cx.arc(r.x,r.y,R,0,6.283);cx.stroke()}
+  if(DEBUG)dbg.textContent=`motion readings ${events}\nenergy ${energy.toFixed(2)}\nhits ${hits}\nswing ${swing.toFixed(2)}\nspin ${swirl.toFixed(2)}\nmist ${cloud.length}/${CAP}`;
+}
+requestAnimationFrame(frame);
+
+// ---- start: one tap switches on the sound, asks for motion where the phone needs it, keeps the screen awake ----
+let wake=null;
+function keepAwake(){if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(w=>{wake=w;w.addEventListener('release',()=>wake=null)}).catch(()=>{})}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){ac&&ac.suspend()}else if(started){ac&&ac.resume();keepAwake()}});
+function say(t,ms){msg.textContent=t;msg.style.opacity=1;clearTimeout(say.t);if(ms)say.t=setTimeout(()=>msg.style.opacity=0,ms)}
+function start(){
+  if(started)return;started=true;
+  initAudio();ac.resume&&ac.resume();keepAwake();
+  // full screen when opened on its own (the start screen already did this)
+  if(window.top===window){const d=document.documentElement,f=d.requestFullscreen||d.webkitRequestFullscreen;
+    if(f)try{const p=f.call(d);p&&p.then&&p.then(()=>{try{screen.orientation.lock('portrait').catch(()=>{})}catch(_){}}).catch(()=>{})}catch(_){}}
+  startEl.classList.add('gone');
+  const go=()=>{addEventListener('devicemotion',onMotion);
+    setTimeout(()=>{if(!events)say('This phone isn\u2019t sending motion readings, so Mist dance can\u2019t hear you move.')},2500)};
+  const D=window.DeviceMotionEvent;
+  if(!D){say('This browser has no motion sensor access.');return}
+  if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{if(p==='granted')go();else say('Motion wasn\u2019t allowed, so Mist dance can\u2019t hear you move.')}).catch(()=>say('Motion wasn\u2019t allowed.'));
+  else go();
+}
+startEl.addEventListener('click',start);
+addEventListener('contextmenu',e=>e.preventDefault());
+window.__dance={get energy(){return energy},get hits(){return hits},get swing(){return swing},get spin(){return swirl},get mist(){return cloud.length},get events(){return events}};
+}
+</script>
+</body>
+</html>

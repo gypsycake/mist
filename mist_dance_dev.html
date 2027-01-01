@@ -389,7 +389,7 @@ f*=2**fluteOct;f=Math.min(f,4200);
   const any=Math.max(...ws);
   if(any>.05){brassOn();brassIdle=now}
   if(brass){
-    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.035*Math.pow(w,1.3),.15,ct); /* Mist dance (dev): about 3 dB quieter */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
+    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.025*Math.pow(w,1.3),.15,ct); /* Mist dance (dev): about 6 dB quieter than Mist */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
     if(now-brassIdle>3000)brassOff();
   }
 }
@@ -683,7 +683,7 @@ function tickSound(now,dt){
     const calm=sm(CALM_IN[0],CALM_IN[1],t.spd)*(1-sm(CALM_OUT[0],CALM_OUT[1],t.spd));
     const depth=(1-calm)*(1-wobbling);
     const sw=(1-Math.cos(2*Math.PI*t.ph))/2;
-    const extEff=Math.max(t.ext,.75*wobbling);
+    const extEff=t.dance?1:Math.max(t.ext,.75*wobbling); // Mist dance (dev): the thumb's note isn't quieter for a small line
     const lvl=Math.pow(10,(-RANGE_DB*(1-extEff)-SWELL_DB*depth*(1-sw))/20)*(t.fade??1)*noteGain; // Mist dance (dev): follows movement speed
     // Mist dance (dev): a thrown note keeps the loudness it was thrown with, fading as it glides
     t.lastGain=v.base*lvl;setP(v.g.gain,t.fixedGain!=null?t.fixedGain*(t.fade??1):v.base*lvl,.06,ct);
@@ -941,12 +941,13 @@ checkStart();setTimeout(benchmark,300);
 const B_ON=4,B_OFF=2,B_FULL=20;   // m/s² (gravity removed): a movement starts above B_ON, ends below B_OFF, full strength at B_FULL
 const PX_PER_MS=700,DRAG=2.5,DEAD=.25; // virtual finger: px per (m/s), how quickly it slows, ignored acceleration (sensor noise)
 const MAX_BELLS=6;
+const J_ON=13; // m/s²: with the thumb down only a good hard flick throws the note; anything gentler just draws
 const DEBUG=/debug/.test(location.hash+location.search);
 let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, jab to throw its note and carry on with the next one up.</small>';
+st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');
@@ -1035,13 +1036,13 @@ function bellTick(){
 // --- jabs while the thumb is down: throw a note from the virtual finger, the way it jabbed ---
 let jab=null,jabN=0;
 function jabTick(){
-  if(!jab){if(mag>B_ON)jab={peak:mag,dx:ax,dy:-ay,fired:false};return}
+  if(!jab){if(mag>J_ON)jab={peak:mag,dx:ax,dy:-ay,fired:false};return}
   if(!jab.fired){if(mag>=jab.peak){jab.peak=mag;jab.dx=ax;jab.dy=-ay}else{jab.fired=true;throwNote(jab)}}
   if(mag<B_OFF)jab=null;
 }
 function throwNote(j){
   if(!ac)return;
-  const id='jab'+(++jabN),str=Math.min(1,(j.peak-B_ON)/(B_FULL-B_ON)),D=Math.hypot(W,H);
+  const id='jab'+(++jabN),str=Math.min(1,(j.peak-J_ON)/(B_FULL+6-J_ON)),D=Math.hypot(W,H);
   down(fake(px,py,'pointerdown',id));const t=touches.get(id);if(!t)return;
   // the thumb's own note is thrown; the thumb takes the next free note (higher for every note still gliding)
   const th=touches.get(VID);
@@ -1071,6 +1072,7 @@ cv.addEventListener('pointerdown',e=>{
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
   if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
   down(fake(px,py,'pointerdown'));
+  const vt=touches.get(VID);if(vt)vt.dance=true; // its loudness comes from movement speed only
 });
 const lift=e=>{
   if(e.pointerId!==thumb)return;thumb=null;
@@ -1096,7 +1098,7 @@ function tick(now){
     const ct=ac.currentTime;
     drone.g.gain.setTargetAtTime(faceDn*.17*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still
     // the thumb's note follows how fast the phone moves: faint when still, full when moving fast
-    noteGain=1.4*(.1+.9*Math.pow(spd,1.2)); // about 3 dB louder than before
+    noteGain=.08+1.0*Math.pow(spd,1.2); // faint when still, well above the brass when moving
     drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush
   }
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;

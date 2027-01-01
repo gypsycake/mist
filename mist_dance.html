@@ -1036,7 +1036,9 @@ function highest(){
   if(p!==null&&p>=0)place=p;
   return place;
 }
-let burst=null,lastEnd=-1,lastMag=0;
+let burst=null,lastEnd=-1,lastMag=0,lastStartT=-9,lastTop=0;
+// bell volumes (half what they were): bellAmp(0..1) for sized bells, BELL_FIXED for a single flick
+const bellAmp=s=>.02+.11*Math.pow(s,1.2),BELL_FIXED=.065;
 const live=new Set();
 // --- circling: moving the phone round in a circle rings round a set of bells, one each eighth of a turn, at the
 // speed of the circling; reversing the circle reverses the order. In the plane of the screen it rings round the
@@ -1081,7 +1083,7 @@ function circleTick(){
   const f=P.a/(Math.PI/4),s=((Math.round(f)%8)+8)%8;
   if(P.sec===null){P.sec=s;return true}
   if(s!==P.sec&&Math.abs(f-Math.round(f))<.4){
-    P.sec=s;const str=Math.min(1,(Math.hypot(...vals[best])-C_MAG)/12);
+    const r=P.e/(P.w*P.w);P.sec=s;const str=Math.min(1,Math.max(0,(r-.02)/.23)); // as loud as the circle is big
     if(best==='xy')ringBell(PLACE_F[s],PLACE_CI[s],str);
     else ringBell(CIRCLE_SETS[best][s],CIRCLE_CI[best][s],str); // going round one way the notes rise, the other way they fall
   }
@@ -1090,7 +1092,7 @@ function circleTick(){
 // a single bell that rings and fades on its own (used while circling), voiced like the others
 function ringBell(fs,ci,str){
   if(!ac||!master)return;
-  const now=ac.currentTime,g=ac.createGain(),amp=.04+.2*Math.pow(Math.max(0,str),1.2);
+  const now=ac.currentTime,g=ac.createGain(),amp=bellAmp(Math.max(0,str));
   g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(amp,now+.006);g.gain.setTargetAtTime(0,now+.02,.9);g.connect(master);
   const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
     const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
@@ -1116,20 +1118,22 @@ function bellTick(){
         if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
       const ci=PLACE_CI[k];
       const rp={x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2,life:2.2};ripples.push(rp);while(ripples.length>VL.maxRip*2)ripples.shift();
-      burst={g,os,peak:mag,top:mag,t0:now,rp,amp:0};live.add(burst);
+      // volume: a single flick rings at one fixed volume; a push that follows the last one quickly (shaking back
+      // and forth) rings as loud as the movement is big. Its size comes from the last push's peak acceleration
+      // and the time between pushes (half a shake): size = acceleration / (angular speed)², full at about 25 cm
+      let amp=BELL_FIXED;const gap=now-lastStartT;
+      if(gap<SHAKE_MS/1000&&lastTop>0){const w=Math.PI/gap,size=lastTop/(w*w);amp=bellAmp(Math.min(1,Math.max(0,(size-.02)/.23)))}
+      lastStartT=now;
+      g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(amp,now+.006);
+      burst={g,os,peak:mag,top:mag,t0:now,rp,amp};live.add(burst);
       // too many ringing at once: hush the oldest
       if(live.size>MAX_BELLS){const o=[...live][0];o.g.gain.setTargetAtTime(0,now,.05);o.os.forEach(x=>{try{x.stop(now+.4)}catch(_){}});live.delete(o)}
     }
     return;
   }
-  // the strike grows with the movement's peak over its first moment; after that the bell rings out,
-  // fading gradually while you keep moving
-  const early=now-burst.t0<.15;
-  if(early&&mag>burst.peak)burst.peak=mag;
-  const str=Math.min(1,(burst.peak-B_ON)/(B_FULL-B_ON)),amp=.04+.22*Math.pow(str,1.2);
-  if(early){if(amp>burst.amp){burst.amp=amp;burst.g.gain.setTargetAtTime(amp,now,.008)}}
-  else if(!burst.ringing){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
-  burst.rp.str=.2+.8*str;burst.rp.life=Math.max(burst.rp.life,1.9+1.6*str);
+  // after the strike the bell rings out, fading gradually while you keep moving
+  if(!burst.ringing&&now-burst.t0>.03){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
+  {const str=(burst.amp-.02)/.11;burst.rp.str=.2+.8*str;burst.rp.life=1.9+1.6*str}
   // this push is over once it eases off (below B_OFF, or under half its peak, as when flicking back and forth)
   if(mag>burst.top)burst.top=mag;
   if(mag<B_OFF||(now-burst.t0>.05&&mag<.5*burst.top)){
@@ -1138,7 +1142,7 @@ function bellTick(){
     b.g.gain.cancelScheduledValues(now);b.g.gain.setValueAtTime(b.g.gain.value,now);b.g.gain.setTargetAtTime(0,now,tc);
     b.os.forEach(o=>{try{o.stop(now+tc*6)}catch(_){}});
     setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},tc*6000+200);
-    burst=null;lastEnd=now;
+    lastTop=b.top;burst=null;lastEnd=now;
   }
 }
 // --- the shush while facing down: Mist's airy breath sound (filtered noise), louder ---

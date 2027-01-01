@@ -1311,12 +1311,19 @@ const ORIG={root:LEVELS.map(l=>l.root.map(p=>p[0])),spread:LEVELS.map(l=>l.rootS
 const kcss=document.createElement('style');
 kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;display:flex;flex-direction:column;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
 #keys h3{margin:0 0 8px;font-weight:300;font-size:14px;opacity:.6;text-align:center}
-#keys .notes{display:grid;grid-template-columns:repeat(6,1fr);gap:7px}
 #keys .modes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #keys button{font:inherit;color:inherit;background:rgba(214,226,255,.05);border:1px solid rgba(214,226,255,.25);border-radius:9px;min-height:46px;padding:4px;cursor:pointer}
-#keys .notes button{aspect-ratio:1;font-size:18px}
-#keys input[type=range]{width:100%;margin:14px 0 2px;accent-color:#cfd8f0}
-#keys .tune{text-align:center;font-size:14px;opacity:.7;min-height:1.3em}
+#keys .rootval{text-align:center;font-size:clamp(22px,6vw,28px);font-weight:200;margin:2px 0 6px}
+#keys .track{position:relative;padding:0 0 26px}
+#keys input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:46px;margin:0;background:transparent;cursor:pointer}
+#keys input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(214,226,255,.25)}
+#keys input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(214,226,255,.25)}
+#keys input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:#dfe6f7;box-shadow:0 0 16px rgba(200,215,255,.6)}
+#keys input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radius:50%;background:#dfe6f7}
+#keys .ticks{position:absolute;left:15px;right:15px;bottom:0;height:22px;pointer-events:none}
+#keys .ticks span{position:absolute;transform:translateX(-50%);font-size:12px;opacity:.35}
+#keys .ticks span.snap{opacity:.8}
+#keys .ticks span.on{opacity:1;color:#fff}
 #keys button.on{background:rgba(214,226,255,.2);border-color:rgba(214,226,255,.85)}
 #keys .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;gap:10px}
 #keys .mid b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.4)}
@@ -1327,22 +1334,23 @@ function showKeys(){
   const k=document.createElement('div');k.id='keys';
   k.innerHTML=`<div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>
 <div class="mid"><b>Tap here to start</b><span class="sel"></span></div>
-<div><h3>Root note</h3><div class="notes">${NOTE_NAMES_K.map((n,i)=>`<button data-r="${i}">${n}</button>`).join('')}</div>
-<input type="range" min="-0.5" max="11.5" step="0.01" aria-label="Root pitch, between the notes too"><div class="tune"></div></div>`;
+<div><h3>Root note</h3><div class="rootval"></div>
+<div class="track"><input type="range" min="-0.5" max="11.5" step="0.005" aria-label="Root note: slide to any pitch"><div class="ticks">${NOTE_NAMES_K.map((n,i)=>`<span data-t="${i}" style="left:${(i+.5)/12*100}%">${n}</span>`).join('')}</div></div></div>`;
   document.body.appendChild(k);
   // the slider sets the root anywhere between the notes, and clicks onto a note when close to one
-  const sl=k.querySelector('input[type=range]'),tune=k.querySelector('.tune');
+  const sl=k.querySelector('input[type=range]'),rv=k.querySelector('.rootval');
   const nameOf=v=>{const n=((Math.round(v)%12)+12)%12,c=Math.round((v-Math.round(v))*100);
     return NOTE_NAMES_K[n]+(SCALES[si][4]==='harmonium'&&!c?` (${HARMONIUM[n]})`:'')+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')};
   // clicks onto the chosen scale's usual root notes (none for Ambassel), within a tenth of a semitone
   sl.addEventListener('input',()=>{let v=+sl.value;for(const s of SCALES[si][2])for(const t of [s,s-12,s+12])if(Math.abs(v-t)<.1)v=t;r=v;show()});
-  const show=()=>{k.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r));
-    sl.value=r;tune.textContent=Number.isInteger(r)?'':'Between notes: '+nameOf(r);
+  const show=()=>{const snaps=SCALES[si][2];
+    k.querySelectorAll('[data-t]').forEach(t=>{const n=+t.dataset.t;t.classList.toggle('snap',snaps.includes(n));t.classList.toggle('on',r===n)});
+    sl.value=r;rv.textContent=nameOf(r);
     k.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',+b.dataset.s===si));
     const nm=SCALES[si][0];k.querySelector('.sel').textContent=nameOf(r)+' '+(si<4?nm.toLowerCase():nm)};
   k.addEventListener('click',e=>{
     const b=e.target.closest('button');
-    if(b){if(b.dataset.r!==undefined)r=+b.dataset.r;if(b.dataset.s!==undefined){si=+b.dataset.s;r=SCALES[si][3]} // each scale starts on its usual root
+    if(b){if(b.dataset.s!==undefined){si=+b.dataset.s;r=SCALES[si][3]} // each scale starts on its usual root
       show();return}
     if(e.target.closest('.mid')){applyKey(r,si);k.style.opacity=0;k.style.pointerEvents='none';setTimeout(()=>k.remove(),700);choosing=false}
   });

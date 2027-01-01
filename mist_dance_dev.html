@@ -389,7 +389,7 @@ f*=2**fluteOct;f=Math.min(f,4200);
   const any=Math.max(...ws);
   if(any>.05){brassOn();brassIdle=now}
   if(brass){
-    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.025*Math.pow(w,1.3),.15,ct); /* Mist dance (dev): about 6 dB quieter than Mist */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
+    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.015*Math.pow(w,1.2),.15,ct); /* Mist dance (dev): much quieter than Mist at full tilt */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
     if(now-brassIdle>3000)brassOff();
   }
 }
@@ -941,7 +941,7 @@ checkStart();setTimeout(benchmark,300);
 const B_ON=4,B_OFF=2,B_FULL=20;   // m/s² (gravity removed): a movement starts above B_ON, ends below B_OFF, full strength at B_FULL
 const PX_PER_MS=700,DRAG=2.5,DEAD=.25; // virtual finger: px per (m/s), how quickly it slows, ignored acceleration (sensor noise)
 const MAX_BELLS=6;
-const J_ON=13; // m/s²: with the thumb down only a good hard flick throws the note; anything gentler just draws
+const J_ON=10; // m/s²: with the thumb down only a good hard flick throws the note; anything gentler just draws
 const DEBUG=/debug/.test(location.hash+location.search);
 let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
@@ -979,13 +979,14 @@ st.addEventListener('click',()=>{
 });
 // --- bells from quick movements ---
 // The note comes from the phone's highest point: 8 places (4 corners, 4 sides). Each side rings the brass
-// note of that side (top E, right C#, bottom A, left B); each corner rings one note of its own, between its
-// two sides' notes: top right D, bottom right C, bottom left A#, top left D#. A side is chosen when its two corners are at similar heights:
+// note of that side (top E, right C#, bottom A, left B); each corner rings a higher note of its own that makes
+// a chord with the two brass notes there: top right A (A major), bottom right F# (F# minor),
+// bottom left D (B minor 7), top left G# (E major). A side is chosen when its two corners are at similar heights:
 // the phone is treated as square and each place gets an equal 45° slice of tilt direction, so when tilted
 // every which way all 8 come up equally often. (When two corners differ in height by less than 0.77 of the
 // tilt, the side between them plays.)
 const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
-const PLACE_F=[[277.18],[261.63],[220],[233.08],[246.94],[311.13],[329.63],[293.66]];
+const PLACE_F=[[277.18],[369.99],[220],[293.66],[246.94],[415.3],[329.63],[440]];
 const PLACE_CI=[2,6,0,7,3,8,5,4];
 let oB=null,oG=null,place=6;
 addEventListener('deviceorientation',e=>{if(e.beta!=null){oB=e.beta;oG=e.gamma}});

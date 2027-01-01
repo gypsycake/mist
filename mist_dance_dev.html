@@ -65,6 +65,7 @@ const ripples=[];let realPressure=false;
 // At most MAX_STRIKES tap bells ring at once; a new one fades out the oldest.
 const MAX_RIPPLES=5,MAX_STRIKES=4;let rframe=0;
 // A touch only gets its (costly) note once it's held past TAP_MS or moves, so taps never build notes.
+let noteGain=1; // Mist dance (dev): set from the brass loudness
 const ghosts=[],TRAIL=3,FLING=.35,FRICTION=1.4; // FLING: min speed in screen diagonals/s
 const rnd=(a,b)=>a+Math.random()*(b-a);
 
@@ -683,8 +684,9 @@ function tickSound(now,dt){
     const depth=(1-calm)*(1-wobbling);
     const sw=(1-Math.cos(2*Math.PI*t.ph))/2;
     const extEff=Math.max(t.ext,.75*wobbling);
-    const lvl=Math.pow(10,(-RANGE_DB*(1-extEff)-SWELL_DB*depth*(1-sw))/20)*(t.fade??1);
-    setP(v.g.gain,v.base*lvl,.06,ct);
+    const lvl=Math.pow(10,(-RANGE_DB*(1-extEff)-SWELL_DB*depth*(1-sw))/20)*(t.fade??1)*noteGain; // Mist dance (dev): follows the brass
+    // Mist dance (dev): a thrown note keeps the loudness it was thrown with, fading as it glides
+    t.lastGain=v.base*lvl;setP(v.g.gain,t.fixedGain!=null?t.fixedGain*(t.fade??1):v.base*lvl,.06,ct);
     // tone spacing from direction: horizontal = tight cluster, vertical = fanned-out intervals
     setP(v.cg.gain,1-.45*t.vert,.08,ct);
     setP(v.sg.gain,t.vert,.08,ct);
@@ -930,6 +932,9 @@ checkStart();setTimeout(benchmark,300);
 //  - bells from quick movements: louder the harder the acceleration, ringing on longer the longer the movement;
 //    silent while a thumb is on the screen
 //  - Mist's soft shush while the phone faces down (off when it faces any other way), stronger and brighter the faster you move
+//  - the thumb's notes (its own and the thrown ones) get louder and softer with the brass
+//  - while the thumb is down, a jab throws a note (higher for each one still gliding) instead of ringing a bell;
+//    it starts as loud as the thumb's note was at that moment, then fades as it glides
 //  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
 //    its note, just as dragging a finger does in Mist
 {
@@ -941,7 +946,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Tap to start</b><span>Hold the phone flat, with the screen pointing at the ceiling or sky, then tap</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells. Tilt rolls the mist and plays brass. Turn the screen face down for a shush. Hold your thumb on the screen to draw with your movement.</small>';
+st.innerHTML='<b>Tap to start</b><span>Hold the phone flat, with the screen pointing at the ceiling or sky, then tap</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells. Tilt rolls the mist and plays brass. Turn the screen face down and move for a shush. With your thumb down, jab to throw notes. Hold your thumb on the screen to draw with your movement.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');
@@ -959,7 +964,7 @@ function onMotion(e){
     ax=g.x-grav.x;ay=g.y-grav.y;az=g.z-grav.z}
   mag=Math.hypot(ax,ay,az);
   const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
-  bellTick();
+  if(thumb!==null)jabTick();else bellTick();
 }
 st.addEventListener('click',()=>{
   if(started)return;started=true;
@@ -997,13 +1002,31 @@ function bellTick(){
   else burst.g.gain.setTargetAtTime(amp*.55,now,1.5);
   burst.rp.str=.2+.8*str;burst.rp.life=Math.max(burst.rp.life,1.9+1.6*str);
   if(mag<B_OFF){
-    // released: rings on longer after a longer movement (about 1 s after a flick, up to about 5 s)
-    const b=burst,dur=now-b.t0,tc=.25+.9*Math.min(1,dur/.8);
+    // released: rings on longer after a longer movement (about 1 s after a flick, up to about 2.5 s)
+    const b=burst,dur=now-b.t0,tc=.18+.32*Math.min(1,dur/.8);
     b.g.gain.cancelScheduledValues(now);b.g.gain.setValueAtTime(b.g.gain.value,now);b.g.gain.setTargetAtTime(0,now,tc);
     b.os.forEach(o=>{try{o.stop(now+tc*6)}catch(_){}});
     setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},tc*6000+200);
     burst=null;
   }
+}
+// --- jabs while the thumb is down: throw a note from the virtual finger, the way it jabbed ---
+let jab=null,jabN=0;
+function jabTick(){
+  if(!jab){if(mag>B_ON)jab={peak:mag,dx:ax,dy:-ay,fired:false};return}
+  if(!jab.fired){if(mag>=jab.peak){jab.peak=mag;jab.dx=ax;jab.dy=-ay}else{jab.fired=true;throwNote(jab)}}
+  if(mag<B_OFF)jab=null;
+}
+function throwNote(j){
+  if(!ac)return;
+  const id='jab'+(++jabN),str=Math.min(1,(j.peak-B_ON)/(B_FULL-B_ON)),D=Math.hypot(W,H);
+  down(fake(px,py,'pointerdown',id));const t=touches.get(id);if(!t)return;
+  // the next free note: higher for every thrown note still gliding, as with extra fingers in Mist
+  t.voice=takeVoice();if(!t.voice){touches.delete(id);return}
+  t.want=false;t.ci=colourOf(t.voice);t.far=TAP_PX+1;t.start-=1000;t.ext=.35+.6*str;
+  const th=touches.get(VID);t.fixedGain=th&&th.lastGain!=null?th.lastGain:.08; // as loud as the thumb's note just now
+  const n=Math.hypot(j.dx,j.dy)||1,sp=D*(.6+1.6*str);t.vx=j.dx/n*sp;t.vy=j.dy/n*sp;
+  up(fake(px,py,'pointerup',id));
 }
 // --- the shush while facing down: Mist's airy breath sound (filtered noise), louder ---
 let drone=null;
@@ -1016,7 +1039,7 @@ function makeDrone(){
 }
 // --- the thumb: a virtual finger steered by the phone's movement ---
 const VID='dance-finger';let thumb=null,vx=0,vy=0,px=0,py=0,thumbT=0;
-const fake=(x,y,type)=>({pointerId:VID,clientX:x,clientY:y,type,pointerType:'virtual',pressure:0,preventDefault(){}});
+const fake=(x,y,type,id=VID)=>({pointerId:id,clientX:x,clientY:y,type,pointerType:'virtual',pressure:0,preventDefault(){}});
 cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!started||thumb!==null)return;
   thumb=e.pointerId;thumbT=performance.now();px=e.clientX;py=e.clientY;vx=vy=0;
@@ -1046,13 +1069,15 @@ function tick(now){
   if(ac&&started){
     if(!drone||drone.ac!==ac)drone=makeDrone();
     const ct=ac.currentTime;
-    drone.g.gain.setTargetAtTime(faceDn*(.03+.14*Math.pow(spd,1.2)),ct,.2);
+    drone.g.gain.setTargetAtTime(faceDn*.17*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still
+    // the thumb's notes follow the brass: quiet (a fifth of full) when flat, full when tilted all the way
+    noteGain=.2+.8*Math.pow(Math.max(...brassW),1.3);
     drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush
   }
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;
 }
 requestAnimationFrame(tick);
-window.__dance={get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+window.__dance={get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
 }
 
 }

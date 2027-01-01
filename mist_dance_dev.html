@@ -671,7 +671,7 @@ function tickSound(now,dt){
     // finger vibrato: is the finger holding one spot? (extent of the last 0.6 s)
     let lx0=1e9,lx1=-1e9,ly0=1e9,ly1=-1e9;
     for(let i=t.hist.length-3;i>=0&&now-t.hist[i+2]<600;i-=3){const x=t.hist[i],y=t.hist[i+1];if(x<lx0)lx0=x;if(x>lx1)lx1=x;if(y<ly0)ly0=y;if(y>ly1)ly1=y}
-    const gate=t.fade?0:1-sm(HOLD_SPOT[0],HOLD_SPOT[1],Math.hypot(lx1-lx0,ly1-ly0)/D);
+    const gate=0; // Mist dance (dev): no vibrato pitch bend (the phone's jitter would set it off)
     if(t.cx===undefined){t.cx=t.x;t.cy=t.y}
     {const k=Math.min(1,dt*2.5);t.cx+=(t.x-t.cx)*k;t.cy+=(t.y-t.cy)*k}
     const off=Math.max(-1,Math.min(1,((t.x-t.cx)+(t.cy-t.y))/(WOB_PX*D)));

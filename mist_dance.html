@@ -949,7 +949,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Hold the phone flat, screen up</b><span>Then tap to start</span><small><i>Tilt to play the brass.</i><i>Hold your thumb down to play a sustained note.</i><i>Lift your thumb, tip a corner or side down and flick the phone for its bell.</i><i>Swipe up or down with your other thumb to change the note.</i><i>Rest more fingers of your other hand on the screen for a chord.</i><i>Turn the screen face down and move for the sound of wind.</i></small>';
+st.innerHTML='<b>Hold the phone flat, screen up</b><span>Then tap to start</span><small><i>Tilt to play the brass.</i><i>Hold your thumb down to play a sustained note.</i><i>Lift your thumb and flick the phone for a bell.</i><i>Swipe up or down with your other thumb to change the note.</i><i>Rest more fingers of your other hand on the screen for a chord.</i><i>Turn the screen face down and move for the sound of wind.</i></small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');

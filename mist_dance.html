@@ -945,7 +945,7 @@ const B_ON=4,B_OFF=2,B_FULL=20;   // m/s² (gravity removed): a movement starts 
 const PX_PER_MS=700,DRAG=2.5,DEAD=.25; // virtual finger: px per (m/s), how quickly it slows, ignored acceleration (sensor noise)
 const MAX_BELLS=6;
 const DEBUG=/debug/.test(location.hash+location.search);
-let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
+let cxx=0,cyy=0,cxy=0,ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
@@ -966,6 +966,7 @@ function onMotion(e){
     if(!grav)grav={x:g.x,y:g.y,z:g.z};const k=.08;grav.x+=(g.x-grav.x)*k;grav.y+=(g.y-grav.y)*k;grav.z+=(g.z-grav.z)*k;
     ax=g.x-grav.x;ay=g.y-grav.y;az=g.z-grav.z}
   mag=Math.hypot(ax,ay,az);
+  {const k=.05,sx=ax,sy=-ay;cxx+=k*(sx*sx-cxx);cyy+=k*(sy*sy-cyy);cxy+=k*(sx*sy-cxy)} // movement's line (screen terms)
   if(mag>STILL&&!wasMoving)moveStart=performance.now(); // a movement is starting
   wasMoving=mag>STILL;
   const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
@@ -996,7 +997,7 @@ const PLACES=['right side','bottom right corner','bottom side','bottom left corn
 const PLACE_F=[[277.18],[369.99],[220],[659.25],[246.94],[554.37],[329.63],[440]];
 const PLACE_CI=[2,6,0,7,3,8,5,4];
 const STILL=2; // m/s²: below this the phone counts as held still, so the tipped-down place is read
-let place=6,moveStart=0,wasMoving=false;
+let place=6,moveStart=0,wasMoving=false,sdx=0,sdy=0;
 const hist=[]; // recent readings of the tipped-down place, taken while the phone wasn't moving fast: [time, place]
 addEventListener('deviceorientation',e=>{
   const now=performance.now();
@@ -1005,18 +1006,32 @@ addEventListener('deviceorientation',e=>{
   // (x to the right, y down the screen), less the same reading for how the phone was held when calibrated
   const r=Math.PI/180,dnv=(b,g)=>[Math.sin(g*r)*Math.cos(b*r),Math.sin(b*r)];
   const d=dnv(e.beta,e.gamma),c=dnv(nB??0,nG??0),fd=Math.abs(e.beta)>90?-1:1; // face down, the calibration offset flips over
-  const dx=d[0]-fd*c[0],dy=d[1]-fd*c[1];
+  // lightly smoothed, so a shaky hand doesn't flip between 'flat' and 'tipped'
+  sdx+=(d[0]-fd*c[0]-sdx)*.2;sdy+=(d[1]-fd*c[1]-sdy)*.2;const dx=sdx,dy=sdy;
   // within about 6° of flat nothing is clearly tipped down: noted as -1, and the flick's direction is used instead
   hist.push([now,Math.hypot(dx,dy)<.1?-1:((Math.round(Math.atan2(dy,dx)/(Math.PI/4))%8)+8)%8]);while(hist.length&&now-hist[0][0]>3000)hist.shift();
 });
 // the place that was lowest just before the flick's movement began (no need to hold it for any time)
 // when the phone was nearly flat, the note comes from the direction of the flick instead (flick towards the top
 // for the top's note, towards a corner for that corner's)
+// Shaking: once a bell has come from the flick's direction, the next ones within SHAKE_MS do too (the phone's
+// tilt wobbles while shaking). The line of movement is taken from the last third of a second, so shaking along
+// any line swings between that line's two opposite bells.
+const SHAKE_MS=700;let lastDirBell=-1e9,lastDir=-1;
 function highest(){
+  const nowMs=performance.now();
   let p=null;for(let i=hist.length-1;i>=0;i--)if(hist[i][0]<=moveStart){p=hist[i][1];break}
-  if(p===-1||p===null&&hist.length&&hist[hist.length-1][1]===-1){
+  const shaking=nowMs-lastDirBell<SHAKE_MS;
+  if(shaking||p===-1||p===null&&hist.length&&hist[hist.length-1][1]===-1){
     // the phone's x is the screen's x; the phone's y points up the screen (so it's flipped for screen y)
-    if(Math.hypot(ax,ay)>.5)p=((Math.round(Math.atan2(-ay,ax)/(Math.PI/4))%8)+8)%8;else p=place;
+    if(Math.hypot(ax,ay)>.5){
+      // the line of the movement over the last third of a second (so a shake keeps one line), and which way
+      // along it this push goes; in screen terms: the phone's y points up the screen, so it's flipped
+      // (the first push of a shake has no line yet: its own direction is used)
+      const sx=ax,sy=-ay,th=shaking?.5*Math.atan2(2*cxy,cxx-cyy):Math.atan2(sy,sx),way=sx*Math.cos(th)+sy*Math.sin(th)>=0?0:Math.PI;
+      p=((Math.round((th+way)/(Math.PI/4))%8)+8)%8;
+      lastDirBell=nowMs;lastDir=p;
+    }else p=place;
   }
   if(p!==null&&p>=0)place=p;
   return place;

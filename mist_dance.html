@@ -6,171 +6,1176 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <title>Mist dance</title>
+<meta name="claude:search" content="A calm touch toy on a blank black screen; saying "shhh" stirs the mist with wind, singing while drawing a V switches on a pan flute that follows your voice and moves the notes into its key (a ^ switches it off), and tilting rolls the mist and plays brass. Touching plays a low ethereal drone, each extra finger adds a higher harmonising tone, a quick tap rings a soft bell note and sends a ripple across the black, softer towards the bottom left, and each tone gets louder the larger the shape its finger traces and pulses faster the quicker it moves (but holds steady at a medium pace); wobbling a finger on one spot adds vibrato; flinging a finger off the screen lets its note and cloud glide on and trail away; vertical motion fans each note out into wider intervals, the note grows brighter towards the top, and a soft shush rises towards the right. A fizz of mist surrounds your finger, and each note has its own soft colour, and dragging leaves trails of cloud that linger and slowly disperse. A sensory, fidget or relaxation toy, like drawing with fog.">
 <style>
-html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none}
+:root{color-scheme:dark}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;overscroll-behavior:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
-#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;color:#dfe6f7;font:300 clamp(20px,5.6vw,28px)/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer}
-#start b{font-weight:200;font-size:clamp(46px,14vw,72px);line-height:1.1;text-shadow:0 0 26px rgba(200,215,255,.4)}
-#start span{font-size:clamp(18px,5vw,23px);opacity:.75}
-#start small{font-size:15px;opacity:.6;max-width:22em}
-#start.gone{opacity:0;pointer-events:none}
-#msg{position:fixed;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));text-align:center;color:rgba(214,226,255,.6);font:300 15px system-ui,sans-serif;padding:0 24px;transition:opacity .8s;opacity:0;pointer-events:none}
-#dbg{position:fixed;left:8px;top:8px;color:#9fb0d8;font:12px/1.35 ui-monospace,monospace;white-space:pre;pointer-events:none;display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="start"><b>Tap to start</b><span>Then hold your phone and dance</span><small>Move to bring up the mist and sound, make sharp moves to ring bells, and swing or spin to sweep the mist.</small></div>
-<div id="msg"></div>
-<div id="dbg"></div>
+<style>
+#tip{position:fixed;inset:auto 0 0;padding:24px 24px calc(24px + env(safe-area-inset-bottom));color:#cfd6ea;font:15px/1.45 system-ui,sans-serif;text-align:center;opacity:.6;pointer-events:none;transition:opacity 1s}
+#tip[hidden]{display:none}
+</style>
+<noscript><div id="tip">This viewer can't play Mist. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div></noscript>
+<div id="tip" hidden>This viewer may not play Mist's sound or go full screen. Open it in your phone's browser instead. From WhatsApp: go back to the chat, press and hold the message, tap the three dots, choose Share, then pick your browser.</div>
 <script>
 {
-// Mist dance: reacts only to how the phone moves.
-//  energy (how vigorously you move)   -> the drone's loudness and how much mist rises
-//  hits (sharp jolts, direction changes) -> a bell note and a ripple
-//  swings and spins (how fast it turns) -> a whoosh, mist thrown the way you swing, a swirl and a brighter drone
-const PAL=[[214,226,255],[150,180,255],[130,220,205],[190,165,255],[255,170,200],[255,210,150],[160,235,180],[140,210,255],[235,160,240],[255,185,160]];
-const cv=document.getElementById('c'),cx=cv.getContext('2d'),startEl=document.getElementById('start'),msg=document.getElementById('msg'),dbg=document.getElementById('dbg');
-const DEBUG=/debug/.test(location.hash+location.search);if(DEBUG)dbg.style.display='block';
-// visual level from the start screen's check (0 light, 1 medium, 2 full)
-let VL=2;try{const st=JSON.parse(localStorage.getItem('mistLevels')||'null');if(st&&Number.isInteger(st.v))VL=st.v}catch(_){}
-const CAP=[260,520,900][VL],DPR=Math.min(devicePixelRatio||1,[1,1.5,2][VL]);
-let W=0,H=0;
-function size(){W=innerWidth;H=innerHeight;cv.width=W*DPR;cv.height=H*DPR;cx.setTransform(DPR,0,0,DPR,0,0)}
+// limited viewers (an app's built-in web view, or no Web Audio): show a short note on opening it
+// in the phone's browser. Normal browsers never see it. Without JavaScript the <noscript> note shows.
+{const tip=document.querySelector('div#tip[hidden]');
+ const AC=window.AudioContext||window.webkitAudioContext;
+ if(tip&&(/; wv\)|FBAN|FBAV|Instagram|WhatsApp/i.test(navigator.userAgent)||!AC))tip.hidden=false;
+ addEventListener('pointerdown',()=>{if(tip&&!tip.hidden){tip.style.opacity=0;setTimeout(()=>tip.hidden=true,1000)}},{once:true});}
+const cv=document.getElementById('c'),cx=cv.getContext('2d');
+let W=0,H=0,dpr=1;
+function size(){dpr=Math.min(window.devicePixelRatio||1,VL?VL.dpr:1.5);W=Math.max(1,innerWidth||document.documentElement.clientWidth||1);H=Math.max(1,innerHeight||document.documentElement.clientHeight||1);cv.width=W*dpr;cv.height=H*dpr;cx.setTransform(dpr,0,0,dpr,0,0)}
 size();addEventListener('resize',size);
 
-// ---- tuning ----
-const E_FULL=7;          // m/s² of movement (gravity removed) that counts as full energy
-const HIT_AT=11,HIT_FULL=26,HIT_GAP=200; // a jolt above HIT_AT m/s² rings a bell; full strength at HIT_FULL; at most one per 200 ms
-const SWING_FULL=360;    // deg/s of turning that counts as a full swing
-const NOTES=[220,246.94,277.18,329.63,369.99,440,493.88,554.37,659.25,739.99,880]; // A major pentatonic
+// colour per tone: soft night-sky pastels that glow well on black and blend gently when they overlap.
+// 0 root drone = moonlight, then one per extra-finger note; the last is for a finger with no sound.
+const PAL=[[214,226,255],[150,180,255],[130,220,205],[190,165,255],[255,170,200],[255,210,150],[160,235,180],[140,210,255],[235,160,240],[255,185,160],[200,200,210]];
+const NONE=PAL.length-1;
+function colourOf(v){return !v?NONE:v.root?0:((v.s-1)%(PAL.length-2))+1}
+// soft round sprite per colour, drawn once: a whitish core fading out through the colour
+const S=128,sprs=PAL.map(([R,G,B])=>{
+  const c=document.createElement('canvas');c.width=c.height=S;
+  const g=c.getContext('2d'),r=g.createRadialGradient(S/2,S/2,0,S/2,S/2,S/2),m=x=>Math.round(x+(255-x)*.55);
+  r.addColorStop(0,`rgba(${m(R)},${m(G)},${m(B)},1)`);r.addColorStop(.35,`rgba(${R},${G},${B},.55)`);
+  r.addColorStop(.7,`rgba(${R},${G},${B},.15)`);r.addColorStop(1,`rgba(${R},${G},${B},0)`);
+  g.fillStyle=r;g.fillRect(0,0,S,S);return c;
+});
 
-// ---- motion ----
-let energy=0,eTarget=0,swing=0,spin=0,swX=0,swY=0,hits=0,lastHit=0,events=0,grav=null,prevMag=0,rising=false,peak=0;
+const fizz=[],cloud=[],touches=new Map();
+// flings: a finger lifted while moving fast leaves a 'ghost' that keeps gliding (slowing, bouncing
+// off the edges) so its note trails away, and its cloud keeps drawing, over up to TRAIL seconds.
+// taps: a ripple spreads through the black instead of mist. Tap strength comes from touch
+// pressure if this phone reports real pressure values; otherwise from position
+// (bottom-left softest, top-right hardest). Strength scales the bell's volume and the ripple.
+const ripples=[];let realPressure=false;
+// Ripple/tap load control: at most MAX_RIPPLES on screen (fewer if the CPU guard has cut the budget);
+// extra ones make the oldest fade out fast. Rings per ripple drop as more are showing, only the ring
+// itself is painted (not the whole disc), cloud is nudged by the newest 2 only, every other frame.
+// At most MAX_STRIKES tap bells ring at once; a new one fades out the oldest.
+const MAX_RIPPLES=5,MAX_STRIKES=4;let rframe=0;
+// A touch only gets its (costly) note once it's held past TAP_MS or moves, so taps never build notes.
+let noteGain=1; // Mist dance (dev): set from how fast the phone moves
+const ghosts=[],TRAIL=3,FLING=.35,FRICTION=1.4; // FLING: min speed in screen diagonals/s
+const rnd=(a,b)=>a+Math.random()*(b-a);
+
+// cloud puff: lingers, then disperses
+function puff(x,y,vx,vy,ci){
+  cloud.push({ci,x:x+rnd(-6,6),y:y+rnd(-6,6),vx:vx*.05+rnd(-.15,.15),vy:vy*.05+rnd(-.15,.15),
+    r:rnd(14,26),gr:rnd(.04,.1),a:rnd(.10,.18),age:0,hold:rnd(1.4,2.4),fade:rnd(3,5.5)});
+}
+function spark(x,y,ci){
+  const ang=rnd(0,Math.PI*2),d=rnd(4,22);
+  fizz.push({ci,x:x+Math.cos(ang)*d,y:y+Math.sin(ang)*d,vx:Math.cos(ang)*rnd(.2,.8),vy:Math.sin(ang)*rnd(.2,.8)-.15,
+    r:rnd(1.2,4),a:rnd(.25,.6),life:rnd(.4,.9),age:0});
+}
+
+// sound: every finger owns one voice. The first finger plays the low root drone,
+// extra fingers play higher tones. Each voice's volume follows its own finger's
+// movement speed, with a swell on top whose period follows how wide an area that
+// finger has covered in the last 1.5 s: small circles = quick pulse, big sweeps = slow.
+// A quick tap (short touch that barely moves) strikes a short bell-like note on release.
+const TAP_MS=250,TAP_PX=15;
+// The airy 'shush' has its own slow, quiet 9 s swell while any finger is down.
+// All scaled to the screen: D = screen diagonal in px.
+// Volume: -40 dB for a tiny path up to full for a path spanning EXT_FULL of the diagonal (dB scale).
+// Period: 6 s when still down to 0.25 s at FULL_SPEED diagonals per second (log scale).
+const PER_MIN=.25,PER_MAX=6,EXT_FULL=.5,WIN=2000,AIR_PERIOD=9000,AIR_MAX=.018;
+// Swell: dips SWELL_DB below the current level at each trough.
+const RANGE_DB=40,SWELL_DB=30,FULL_SPEED=.5,SLOW_SPEED=.15;
+// below SLOW_SPEED the period stays at its slowest.
+// Breathing is smooth and steady (no swell) at medium pace: depth fades out over CALM_IN and back over CALM_OUT.
+const CALM_IN=[.1,.16],CALM_OUT=[.35,.45];
+// Vibrato comes only from the finger: hold one spot and wobble it. Pitch follows the finger's offset
+// from its slowly-moving centre (like a string player's vibrato), up to VIB_CENTS each way, but only while
+// the last 0.6 s of movement stays within HOLD_SPOT of the screen diagonal. Wobbling also keeps the note audible.
+const VIB_CENTS=30,HOLD_SPOT=[.04,.09],WOB_PX=.012;
+// Direction sets the spacing between each note's tones: horizontal = a tight unison cluster,
+// vertical = the tones fan out to consonant intervals (octave below, fifth and octave above).
+// Height sets brightness: low-pass from BR_LO to BR_HI times the note.
+// Left-right position sets the shush: silent at the left edge, AIR_MAX at the right (rightmost finger wins),
+// with a gentle 9 s swell on top.
+// Brightness: two low-pass filters in series (24 dB/octave) sweep from BR_LO to BR_HI times the note,
+// over a rich overtone series, so height clearly changes the tone even on a held note.
+const BR_LO=1.1,BR_HI=14,CEIL=.85;
+// Anti-crackle: bigger audio buffer, root kept out of hard clipping, one LFO per voice,
+// parameter updates only when they change by >1%, at most MAX_EXTRA extra finger voices.
+const MAX_EXTRA=9;
+// ---- quality levels --------------------------------------------------------------
+// A quick check runs when the page loads (a faint border shows while it runs):
+//  - sound: renders 1 s of Mist-like sound into memory as fast as the phone can, and times it
+//  - visuals: draws a few frames of heavy mist off screen, and times them
+// Each gets its own level: full, medium or light. While playing, if the sound falls behind twice
+// in a row the sound steps down a level; if the screen keeps stalling, the visuals step down.
+const LEVELS=[
+  {name:'light',rev:'echo',over:'none',extra:3,
+   root:[[55,.35],[110,.7],[164.8,.25],[329.6,.08],[660,.02]],rootSpread:[[82.41,.3],[329.63,.12]],
+   voice:[[1,.6],[2,.25],[3,.12]],vspread:[[1.5,.3]]},
+  {name:'medium',rev:'short',over:'none',extra:5,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.25],[220.5,.12],[329.6,.07],[440,.035],[660,.02],[880,.014]],rootSpread:[[82.41,.3],[246.94,.14],[440,.08]],
+   voice:[[1,.5],[1,.3,4],[2,.2],[3,.13],[4,.09]],vspread:[[.5,.3],[1.5,.22]]},
+  {name:'full',rev:'full',over:'2x',extra:9,
+   root:[[55,.35],[110,.5],[110,.4,4],[164.8,.18],[164.8,.12,-4],[220.5,.1],[220.5,.06,4],[329.6,.07],[440,.035],[550,.025],[660,.02],[880,.014],[1100,.008]],
+   rootSpread:[[82.41,.3],[246.94,.14],[329.63,.1],[440,.07]],
+   voice:[[1,.5],[1,.3,4],[1,.25,-4],[2,.2],[3,.13],[4,.09],[5,.06],[6,.045],[8,.025]],vspread:[[.5,.3],[1.5,.22],[2,.18]]}
+];
+// cut-offs for the sound check: seconds of work per second of sound
+const FULL_BELOW=.2,MEDIUM_BELOW=.5;
+// visual levels: drawing sharpness, how much mist is kept, fizz per frame, ripple rings, ripple push
+const VLEVELS=[
+  {name:'light',dpr:1,cloud:700,fizz:1,rings:1,push:false,maxRip:3},
+  {name:'medium',dpr:1.5,cloud:1500,fizz:2,rings:2,push:true,maxRip:4},
+  {name:'full',dpr:2,cloud:2500,fizz:3,rings:3,push:true,maxRip:5}];
+// cut-offs for the visual check: milliseconds to draw one heavy frame
+const VFULL_BELOW=45,VMEDIUM_BELOW=100;
+var VQ=1,VL=VLEVELS[1];let vWhy='check running',visMs=null,vRun=0,checks=0;
+var Q=1,LV=LEVELS[1];let qWhy='check running',benchMs=null,stepDowns=0,badRun=0,rcBad=false;
+function choose(q,why){
+  q=Math.max(0,Math.min(2,q));const changed=q!==Q;Q=q;LV=LEVELS[q];qWhy=why;log('sound: '+LV.name+' ('+why+')');
+  showLevel();
+  if(changed&&ac)rebuildSound('switching to '+LV.name+' quality');
+}
+function chooseVisual(q,why){
+  q=Math.max(0,Math.min(2,q));VQ=q;VL=VLEVELS[q];vWhy=why;log('visuals: '+VL.name+' ('+why+')');
+  size();showLevel();
+}
+// time a few frames of heavy mist drawn off screen at full sharpness
+function visualCheck(){
+  try{
+    const c=document.createElement('canvas'),w=Math.min(W*2,1600),h=Math.min(H*2,3200);c.width=w;c.height=h;
+    const x=c.getContext('2d');x.globalCompositeOperation='lighter';
+    const t0=performance.now();
+    for(let f=0;f<4;f++){x.fillStyle='#000';x.globalCompositeOperation='source-over';x.fillRect(0,0,w,h);x.globalCompositeOperation='lighter';
+      for(let i=0;i<900;i++){const r=20+(i%40);x.globalAlpha=.12;x.drawImage(sprs[i%sprs.length],(i*97)%w-r,(i*53)%h-r,r*2,r*2)}}
+    x.getImageData(0,0,1,1); // make sure the drawing has actually happened before stopping the clock
+    const ms=(performance.now()-t0)/4;visMs=Math.round(ms*10)/10;
+    chooseVisual(ms<VFULL_BELOW?2:ms<VMEDIUM_BELOW?1:0,'one heavy frame took '+visMs+' ms');
+  }catch(e){chooseVisual(1,'visual check failed')}
+  checkDone();
+}
+// faint border around the screen while the checks run
+let border=null;
+function checkStart(){
+  border=document.createElement('div');
+  border.style.cssText='position:fixed;inset:0;border:3px solid rgba(150,180,255,.45);border-radius:6px;pointer-events:none;opacity:0;transition:opacity .5s;z-index:5';
+  document.body.appendChild(border);requestAnimationFrame(()=>border.style.opacity=1);
+}
+function checkDone(){if(++checks>=2&&border){const b=border;setTimeout(()=>{b.style.opacity=0;setTimeout(()=>b.remove(),600)},300)}}
+function benchmark(){
+  try{
+    const st=JSON.parse(localStorage.getItem('mistLevels')||'null');
+    if(st&&Date.now()-st.t<12*3600e3&&Number.isInteger(st.s)&&Number.isInteger(st.v)){
+      benchMs=st.sMs;visMs=st.vMs;
+      choose(st.s,'from the start screen check');checkDone();chooseVisual(st.v,'from the start screen check');checkDone();return;
+    }
+  }catch(_){}
+  const OAC=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  if(!OAC){choose(1,'no sound check available');checkDone();visualCheck();return}
+  let oc;try{oc=new OAC(2,48000,48000)}catch(e){choose(1,'sound check could not start');checkDone();visualCheck();return}
+  // the work of the full level: drone, three finger notes, reverb, limiter and overtone stages
+  const sum=oc.createGain();sum.gain.value=.05;
+  const n=LEVELS[2].root.length+LEVELS[2].rootSpread.length+3*(LEVELS[2].voice.length+LEVELS[2].vspread.length);
+  for(let i=0;i<n;i++){const o=oc.createOscillator();o.frequency.value=110+i*37;o.connect(sum);o.start()}
+  const mk=over=>{const w=oc.createWaveShaper(),c=new Float32Array(1024);for(let i=0;i<1024;i++){const x=i/511.5-1;c[i]=Math.tanh(2*x)}w.curve=c;w.oversample=over;return w};
+  const sh=mk('2x'),rev=oc.createConvolver(),ln=48000*2.5,ib=oc.createBuffer(2,ln,48000);
+  for(let c=0;c<2;c++){const d=ib.getChannelData(c);for(let i=0;i<ln;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/ln,2.5)}
+  rev.buffer=ib;const lim=oc.createDynamicsCompressor(),cap=mk('2x');
+  sum.connect(sh);sh.connect(rev);sh.connect(lim);rev.connect(lim);lim.connect(cap);cap.connect(oc.destination);
+  const t0=performance.now();
+  const done=()=>{const ms=performance.now()-t0,load=ms/1000;benchMs=Math.round(ms);
+    let q=load<FULL_BELOW?2:load<MEDIUM_BELOW?1:0;
+    if(navigator.deviceMemory&&navigator.deviceMemory<=2)q=Math.min(q,1);
+    choose(q,'1 s of sound took '+benchMs+' ms');checkDone();setTimeout(visualCheck,30)};
+  try{const p=oc.startRendering();if(p&&p.then)p.then(done,()=>{choose(1,'sound check failed');checkDone();visualCheck()});else oc.oncomplete=done}
+  catch(e){choose(1,'sound check failed');checkDone();visualCheck()}
+}
+// small label so you can see which level was picked (fades after a few seconds)
+let lvlEl=null,lvlT=null;
+// ---- microphone and tilt ----------------------------------------------------------
+// Both are asked for on the first touch (the phone shows its permission prompts). Microphone sound is
+// only analysed on the phone, never recorded, played back or sent anywhere.
+//  - A "shhh" sound (a hiss, mostly high frequencies) pushes the mist upwards and brings in a wind sound
+//    that dies away over a few seconds.
+//  - Singing or humming (a clear pitch) plays a pan flute on the nearest semitone, and after a steady
+//    note the finger notes shift into that note's key (gliding), so they harmonise with what you sing.
+//    They stay in that key until the player sings another note.
+//  - Tilting rolls the mist downhill and plays brass: one note for each direction, and the two
+//    neighbouring notes together on the diagonals.
+let keyNode=null,keyCents=0,keySince=0;const KEY_RETURN_S=30;
+let micStream=null,micSrc=null,micAn=null,micBuf=null,micAsked=false,micState='not asked';
+let mLevel=0,mPitch=0,mConf=0,blowEnv=0,singNote=null,singSince=0,lastSing=0;
+let flute=null,wind=null,brass=null,brassIdle=0,fluteOct=null;
+// The singing flute starts switched off: singing does nothing until someone sings a note while drawing
+// a "V" with one finger. Singing while drawing a "^" switches it off again (and the notes glide back to A).
+// Breath (blowing) always works.
+let fluteOn=false;
+function setFlute(on,x,y){
+  if(on===fluteOn)return;fluteOn=on;log('singing flute '+(on?'on':'off'));
+  wipe={on,t0:performance.now()};
+}
+// Full-screen transition when the singing flute is switched on or off:
+//  on:  a white glow grows from the centre to fill the screen (0.9 s), stays white for 2 s, then fades (1.5 s)
+//  off: white closes in from the edges (0.9 s), then straight away black closes in from the edges (0.9 s)
+let wipe=null;
+const WIPE_GROW=.9,WIPE_HOLD=2,WIPE_FADE=1.5,WIPE_EDGE=.9,SOFT=90;
+function drawWipe(now){
+  if(!wipe)return;
+  const t=(now-wipe.t0)/1000,cxw=W/2,cyw=H/2,R=Math.hypot(W,H)/2+SOFT,ease=u=>u<.5?2*u*u:1-2*(1-u)**2;
+  cx.globalCompositeOperation='source-over';cx.globalAlpha=1;
+  // colour c filling everything outside a hole of radius r (soft edge), i.e. closing in from the edges
+  const edgeIn=(c,r)=>{const g=cx.createRadialGradient(cxw,cyw,Math.max(0,r),cxw,cyw,Math.max(0,r)+SOFT);g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(1,`rgba(${c},1)`);cx.fillStyle=g;cx.fillRect(0,0,W,H)};
+  if(wipe.on){
+    if(t<WIPE_GROW){const r=ease(t/WIPE_GROW)*R,g=cx.createRadialGradient(cxw,cyw,0,cxw,cyw,r+SOFT);
+      g.addColorStop(0,'rgba(255,255,255,1)');g.addColorStop(r/(r+SOFT),'rgba(255,255,255,1)');g.addColorStop(1,'rgba(255,255,255,0)');cx.fillStyle=g;cx.fillRect(0,0,W,H)}
+    else if(t<WIPE_GROW+WIPE_HOLD){cx.fillStyle='#fff';cx.fillRect(0,0,W,H)}
+    else if(t<WIPE_GROW+WIPE_HOLD+WIPE_FADE){cx.globalAlpha=1-ease((t-WIPE_GROW-WIPE_HOLD)/WIPE_FADE);cx.fillStyle='#fff';cx.fillRect(0,0,W,H);cx.globalAlpha=1}
+    else wipe=null;
+  }else{
+    if(t<WIPE_EDGE)edgeIn('255,255,255',(1-ease(t/WIPE_EDGE))*R);
+    else if(t<WIPE_EDGE*2){cx.fillStyle='#fff';cx.fillRect(0,0,W,H);edgeIn('0,0,0',(1-ease((t-WIPE_EDGE)/WIPE_EDGE))*R)}
+    else{wipe=null;cloud.length=0;fizz.length=0} // back to a clean black screen
+  }
+}
+// recognise a V (down then up) or ^ (up then down) drawn with one finger
+function shapeOf(path){
+  if(path.length<8)return null;
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,iMax=0,iMin=0;
+  path.forEach(([x,y],i)=>{if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1){y1=y;iMax=i}if(y<=y0)iMin=i});
+  const h=y1-y0,w=x1-x0,D=Math.hypot(W,H),n=path.length,[sx,sy]=path[0],[ex,ey]=path[n-1];
+  if(h<D*.06||w<h*.35||w>h*2.5)return null;
+  const mid=i=>i>n*.2&&i<n*.8;
+  // V: the lowest point is in the middle, both ends near the top, and the ends are on opposite sides
+  if(mid(iMax)&&y1-sy>h*.6&&y1-ey>h*.6&&(sx-path[iMax][0])*(ex-path[iMax][0])<0)return 'V';
+  if(mid(iMin)&&sy-y0>h*.6&&ey-y0>h*.6&&(sx-path[iMin][0])*(ex-path[iMin][0])<0)return '^';
+  return null;
+}
+const MIC_SING_RMS=.006,MIC_SING_CONF=.72,MIC_BLOW_CONF=.5;
+// "Shhh" detection: a hiss has most of its energy high up (SHH_LO-SHH_HI Hz) and little below 1.5 kHz.
+// It counts once that high band is louder than SHH_DB, and at least SHH_RATIO of the sound is up there;
+// strength then builds over the next SHH_RANGE dB. Low rumbles (blowing on the mic) and Mist's own
+// sounds sit lower, so they don't set it off.
+const SHH_LO=2500,SHH_HI=8000,SHH_DB=-70,SHH_RANGE=16,SHH_RATIO=.6;
+let fbuf=null,shhDb=-120,shhRatio=0;
+function hiss(){
+  if(!fbuf||fbuf.length!==micAn.frequencyBinCount)fbuf=new Float32Array(micAn.frequencyBinCount);
+  micAn.getFloatFrequencyData(fbuf);
+  const bw=ac.sampleRate/micAn.fftSize;let hi=0,lo=0;
+  for(let i=1;i<fbuf.length;i++){const f=i*bw,p=Math.pow(10,fbuf[i]/10);if(f>=SHH_LO&&f<=SHH_HI)hi+=p;else if(f>=100&&f<1500)lo+=p}
+  shhDb=10*Math.log10(hi+1e-14);shhRatio=hi/(hi+lo+1e-14);
+}
+// brass note per direction (in A major, follows the key shift): up E4, right C#4, down A3, left B3
+const BRASS=[['up',329.63],['right',277.18],['down',220],['left',246.94]];
+const BRASS_FROM=12,BRASS_FULL=28; // degrees of tilt from how you hold the phone
+// each brass note's glow colour (top, right, bottom, left edge): soft gold, blush, peach, lavender
+const BRASS_COL=[[255,214,150],[255,172,200],[255,186,160],[192,168,255]];
+function senseAudio(){if(micStream)attachMic()} // re-attach after the sound engine is (re)built
+let micDone=false; // true once the microphone question has been answered (either way)
+// the start screen's "Mic features" tick box (off unless ticked); without it the microphone is never used
+const micWanted=false; // Mist dance (dev): no microphone
+function startMic(){
+  if(!micWanted){micAsked=true;micState='off (not ticked on the start screen)';micDone=true;return}
+  if(micAsked)return;micAsked=true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){micState='not available';micDone=true;return}
+  micState='asking';
+  navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:false,autoGainControl:false}})
+    .then(st=>{micStream=st;micState='on';micDone=true;log('microphone on');attachMic()})
+    .catch(e=>{micState='off ('+(e&&e.name||'refused')+')';micDone=true;log('microphone '+micState)});
+}
+function attachMic(){
+  if(!ac||!micStream)return;
+  try{micSrc=ac.createMediaStreamSource(micStream);micAn=ac.createAnalyser();micAn.fftSize=2048;micBuf=new Float32Array(2048);micSrc.connect(micAn)}
+  catch(e){log('microphone could not connect')}
+  // never connected to the speakers: the microphone is only listened to, not played
+}
+// pitch: McLeod's method on a half-rate copy of the last 2048 samples (cheap enough for slow phones).
+// Window of 600 samples and lags up to 60 Hz, so low hums and low singing voices are picked up;
+// the first strong repeat is taken, which avoids hearing a low note an octave too high.
+const half=new Float32Array(1024),PITCH_LO=60,PITCH_HI=2000,WINN=600;
+function detectPitch(){
+  micAn.getFloatTimeDomainData(micBuf);
+  let rms=0;for(let i=0;i<1024;i++){const v=(micBuf[2*i]+micBuf[2*i+1])/2;half[i]=v;rms+=v*v}
+  rms=Math.sqrt(rms/1024);
+  const sr=ac.sampleRate/2,lo=Math.max(2,Math.floor(sr/PITCH_HI)),hi=Math.min(1024-WINN-1,Math.floor(sr/PITCH_LO));
+  const nsdf=new Float32Array(hi+2);
+  for(let l=lo;l<=hi+1;l++){let c=0,m=0;for(let i=0;i<WINN;i++){const a=half[i],b=half[i+l];c+=a*b;m+=a*a+b*b}nsdf[l]=m>0?2*c/m:0}
+  // peaks between positive-going and negative-going zero crossings
+  const peaks=[];let inPos=false,bl=0,bv=0;
+  for(let l=lo;l<=hi;l++){
+    const v=nsdf[l];
+    if(v>0&&!inPos){inPos=true;bv=v;bl=l}else if(inPos&&v>bv){bv=v;bl=l}
+    if(inPos&&v<=0){if(bl>lo)peaks.push([bl,bv]);inPos=false}
+  }
+  if(inPos&&bl>lo)peaks.push([bl,bv]);
+  if(!peaks.length)return {rms,conf:0,pitch:0};
+  const top=Math.max(...peaks.map(p=>p[1]));
+  const [l,v]=peaks.find(p=>p[1]>=.88*top);
+  // smooth the lag between its neighbours for a finer pitch
+  const y0=nsdf[l-1],y1=nsdf[l],y2=nsdf[l+1],d=(y0-2*y1+y2)?(y0-y2)/(2*(y0-2*y1+y2)):0;
+  return {rms,conf:v,pitch:sr/(l+Math.max(-1,Math.min(1,d)))};
+}
+function makeFlute(){
+  const o=ac.createOscillator(),o2=ac.createOscillator(),g=ac.createGain(),h=ac.createGain();
+  o.type='triangle';o2.type='sine';o.frequency.value=o2.frequency.value=440;h.gain.value=.15;
+  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=9;bp.frequency.value=440;
+  const nb2=ac.createGain();nb2.gain.value=.35;
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=3500;g.gain.value=0;
+  o.connect(g);o2.connect(h);h.connect(g);ns.connect(bp);bp.connect(nb2);nb2.connect(g);g.connect(lp);lp.connect(master);
+  o.start();o2.start();ns.start();
+  return {o,o2,bp,g};
+}
+function makeWind(){
+  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;
+  const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=.7;bp.frequency.value=700;
+  const g=ac.createGain();g.gain.value=0;ns.connect(bp);bp.connect(g);g.connect(master);ns.start();
+  return {bp,g};
+}
+function brassOn(){
+  if(brass)return;brass=BRASS.map(([name,f])=>{
+    const g=ac.createGain();g.gain.value=0;const lp=ac.createBiquadFilter();lp.type='lowpass';lp.Q.value=1.2;lp.frequency.value=f*1.5;
+    const os=[-7,7].map(d=>{const o=ac.createOscillator();o.type='sawtooth';o.frequency.value=f;o.detune.value=d;if(keyNode)keyNode.connect(o.detune);o.connect(lp);o.start();return o});
+    lp.connect(g);g.connect(master);return {f,g,lp,os};
+  });
+}
+function brassOff(){if(!brass)return;const b=brass;brass=null;b.forEach(v=>{v.g.gain.setTargetAtTime(0,ac.currentTime,.1);setTimeout(()=>v.os.forEach(o=>{try{o.stop()}catch(_){}}),600)})}
+let micT=0;
+function micTick(now,dt){
+  if(!ac)return;const ct=ac.currentTime;
+  // listen ~20 times a second
+  if(micAn&&now-micT>50){
+    micT=now;const r=detectPitch();mLevel=r.rms;mConf=r.conf;mPitch=r.pitch;
+    const singing=r.rms>MIC_SING_RMS&&r.conf>MIC_SING_CONF&&r.pitch>PITCH_LO;
+    hiss();
+    const blowing=r.conf<MIC_BLOW_CONF&&shhRatio>SHH_RATIO&&shhDb>SHH_DB; // a "shhh"
+    // blowing: quick to rise, slow to die away
+    // breath strength follows how hard you blow, smoothly from a soft breath (near 0) up to full (1)
+    const bt=blowing?Math.min(1,(shhDb-SHH_DB)/SHH_RANGE):0;
+    blowEnv=bt>blowEnv?blowEnv+(bt-blowEnv)*.35:blowEnv*.955;
+    if(singing){
+      const midi=Math.round(69+12*Math.log2(r.pitch/440));
+      if(midi!==singNote){singNote=midi;singSince=now}
+      lastSing=now;
+      // a steady sung note (0.35 s) moves the finger notes into its key: the shift to the nearest A-relative step
+      if(fluteOn&&now-singSince>350){let sh=((midi-69)%12+12)%12;if(sh>6)sh-=12;if(sh*100!==keyCents){keyCents=sh*100;keySince=now;keyNode&&keyNode.offset.setTargetAtTime(keyCents,ct,.25);log('singing '+noteName(midi)+': notes move to its key')}}
+    }else if(now-lastSing>250)singNote=null;
+  }
+  // pan flute on the nearest semitone of the sung note, lifted into flute range
+  if((fluteOn&&singNote!=null)||flute){
+    if(!flute)flute=makeFlute();
+    if(fluteOn&&singNote!=null){// the flute keeps one octave lift for a whole phrase (chosen when you start singing), so it follows
+// your voice up and down smoothly instead of jumping an octave at a boundary
+let f=440*2**((singNote-69)/12);
+if(fluteOct===null){fluteOct=0;while(f*2**fluteOct<190)fluteOct++}
+f*=2**fluteOct;f=Math.min(f,4200);
+      for(const p of [flute.o.frequency,flute.o2.frequency])p.setTargetAtTime(p===flute.o2.frequency?f*2:f,ct,.04);
+      flute.bp.frequency.setTargetAtTime(f,ct,.04);
+      setP(flute.g.gain,Math.min(1,(mLevel-MIC_SING_RMS)*14+.25)*.13,.08,ct);
+    }else{setP(flute.g.gain,0,.25,ct);if(now-lastSing>600)fluteOct=null} // a pause starts a new phrase
+  }
+  // wind
+  if(blowEnv>.01||wind){if(!wind)wind=makeWind();setP(wind.g.gain,.05*Math.pow(blowEnv,1.8)*(1+.78*blowEnv*blowEnv),.12,ct);setP(wind.bp.frequency,350+1400*blowEnv,.2,ct)}
+  // brass from tilt: one note per direction, blended on the diagonals
+  const ws=[Math.max(0,-brY),Math.max(0,brX),Math.max(0,brY),Math.max(0,-brX)];
+  for(let i=0;i<4;i++)brassW[i]+=(ws[i]-brassW[i])*Math.min(1,dt*4); // smoothed, for the glow
+  const any=Math.max(...ws);
+  if(any>.05){brassOn();brassIdle=now}
+  if(brass){
+    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.015*Math.pow(w,1.2),.15,ct); /* Mist dance (dev): much quieter than Mist at full tilt */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
+    if(now-brassIdle>3000)brassOff();
+  }
+}
+const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
+// ---- tilt: measured from how you hold the phone (the neutral pose slowly follows your grip) ----
+const TILT_RANGE=12,ROLL=.11;
+let faceDn=0,tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
+// set on the start screen: the Tilt features tick box
+const tiltWanted=true; // Mist dance (dev): tilt is always on
+function onTilt(e){
+  if(e.beta==null||e.gamma==null)return;tiltEvents++;
+  if(nB===null){nB=e.beta;nG=e.gamma}
+  faceDn=Math.min(1,Math.max(0,(Math.abs(e.beta)-135)/30)); // 0 facing up or sideways, 1 facing down
+  // Mist dance (dev): the first reading after the start tap (phone held flat) is the silent angle, and it stays put
+  const r=Math.PI/180,n=x=>{const v=Math.sin(x)/Math.sin(TILT_RANGE*r),a=Math.abs(v);return a<.08?0:Math.sign(v)*Math.min(1,(a-.08)/.92)};
+  const gx=n((e.gamma-nG)*r),gy=n((e.beta-nB)*r);
+  const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*r;
+  tiltX=gx*Math.cos(ang)+gy*Math.sin(ang);tiltY=-gx*Math.sin(ang)+gy*Math.cos(ang);
+  // brass: a wider dead zone, so the phone can be held loosely without sounding
+  const nb2=x=>{const d=Math.abs(x)/r;return Math.sign(x)*Math.min(1,Math.max(0,(d-BRASS_FROM)/(BRASS_FULL-BRASS_FROM)))};
+  const bx=nb2((e.gamma-nG)*r),by=nb2((e.beta-nB)*r);
+  brX=bx*Math.cos(ang)+by*Math.sin(ang);brY=-bx*Math.sin(ang)+by*Math.cos(ang);
+  const up=1-faceDn;tiltX*=up;tiltY*=up;brX*=up;brY*=up; // face down: the drone instead of rolling and brass
+}
+function startTilt(){
+  if(tiltAsked)return;tiltAsked=true;
+  if(!tiltWanted){tiltState='off (not ticked on the start screen)';return}
+  const D=window.DeviceOrientationEvent;if(!D){tiltState='not available';return}
+  const go=()=>{tiltState='on';addEventListener('deviceorientation',onTilt)};
+  // listen whatever the permission answer is: some browsers say no but still send readings
+  if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{go();if(p!=='granted')tiltState='said '+p}).catch(()=>{go();tiltState='permission error'});
+  else go();
+}
+const SHOW_LEVEL=location.hash==='#debug'||/mist_lite/.test(location.pathname);
+function showLevel(){
+  if(!SHOW_LEVEL)return;
+  if(!lvlEl){lvlEl=document.createElement('div');lvlEl.style.cssText='position:fixed;left:0;bottom:0;padding:12px 14px calc(12px + env(safe-area-inset-bottom));color:#9fb0d0;font:13px/1.4 system-ui,sans-serif;opacity:0;transition:opacity 1s;pointer-events:none';document.body.appendChild(lvlEl)}
+  lvlEl.textContent='sound: '+LV.name+' \u00b7 visuals: '+VL.name;lvlEl.style.opacity=.75;
+  clearTimeout(lvlT);lvlT=setTimeout(()=>lvlEl.style.opacity=0,7000);
+}
+function setP(p,v,tc,ct){
+  if(!Number.isFinite(v)||!Number.isFinite(ct))return;
+  if(p._v!==undefined&&Math.abs(v-p._v)<=Math.abs(p._v)*.01+1e-5)return;
+  p._v=v;p.setTargetAtTime(v,ct,tc);
+}
+let nb=null,ac=null,master=null,air=null,root=null,held=false,t0=0;
+function impulse(sec){
+  const n=Math.floor(ac.sampleRate*sec),b=ac.createBuffer(2,n,ac.sampleRate);
+  for(let c=0;c<2;c++){const d=b.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5)}
+  return b;
+}
+// ---- sound health ---------------------------------------------------------------
+// The output is checked a few times a second. If it has turned into not-a-number (which leaves
+// Chrome silent for good), the whole sound engine is thrown away and rebuilt.
+let watch=null,wbuf=new Float32Array(256),resets=0;const dlog=[];
+function log(m){const t=(performance.now()/1000).toFixed(1);dlog.push(t+'s  '+m);if(dlog.length>8)dlog.shift()}
+function checkSound(){
+  if(!ac||!watch||ac.state!=='running')return;
+  watch.getFloatTimeDomainData(wbuf);
+  for(let i=0;i<wbuf.length;i++)if(!Number.isFinite(wbuf[i])){rebuildSound();return}
+}
+function rebuildSound(why){
+  resets++;log(why||'sound broke (not a number), rebuilding');
+  const old=ac;ac=null;root=null;master=null;air=null;watch=null;nb=null;
+  sounds.clear();used.clear();ghosts.length=0;
+  for(const t of touches.values()){t.voice=null;t.want=true}
+  try{old.close()}catch(_){}
+  // start timing afresh with the new engine (the old one's clock no longer applies)
+  monW=0;warm=0;badRun=0;frames=slow=0;
+  flute=null;wind=null;brass=null;
+  initAudio();unlockAudio();
+}
+function initAudio(){
+  if(ac){ac.resume&&ac.resume();return}
+  const AC=window.AudioContext||window.webkitAudioContext;
+  try{ac=new AC({latencyHint:'playback'})}catch(e){try{ac=new AC()}catch(_){ac=null;return}}
+  master=ac.createGain();master.gain.value=1;
+  keyNode=null;if(ac.createConstantSource){keyNode=ac.createConstantSource();keyNode.offset.value=keyCents;keyNode.start()}
+  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.value=9000;lp.Q.value=.3;
+  const dry=ac.createGain();dry.gain.value=.5;const wet=ac.createGain();wet.gain.value=.7;
+  master.connect(lp);lp.connect(dry);
+  if(LV.rev==='echo'){
+    // cheap echo: two filtered feedback delays instead of a reverb
+    for(const [dt,fb] of [[.071,.3],[.113,.3],[.167,.28],[.229,.26]]){
+      const d=ac.createDelay(1);d.delayTime.value=dt;const f=ac.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
+      const g=ac.createGain();g.gain.value=fb;const o=ac.createGain();o.gain.value=.55;lp.connect(d);d.connect(f);f.connect(g);g.connect(d);f.connect(o);o.connect(wet);
+    }
+  }else{const rev=ac.createConvolver();rev.buffer=impulse(LV.rev==='full'?2.5:1.2);lp.connect(rev);rev.connect(wet)}
+  // output: drive, limiter, then a hard ceiling. The final shaper's curve ends at +-CEIL,
+  // so the signal can never exceed CEIL of full scale, whatever goes in (no clipping crackle).
+  const drive=ac.createGain();drive.gain.value=1.3;
+  const lim=ac.createDynamicsCompressor();
+  lim.threshold.value=-6;lim.knee.value=6;lim.ratio.value=12;lim.attack.value=.005;lim.release.value=.3;
+  const cap=ac.createWaveShaper(),cc=new Float32Array(2048);
+  for(let i=0;i<2048;i++){const x=i/1023.5-1;cc[i]=CEIL*Math.tanh(1.6*x)/Math.tanh(1.6)}
+  cap.curve=cc;cap.oversample=LV.over;
+  dry.connect(drive);wet.connect(drive);drive.connect(lim);lim.connect(cap);cap.connect(ac.destination);
+  watch=ac.createAnalyser();watch.fftSize=256;cap.connect(watch);
+  ac.onstatechange=()=>log('sound '+ac.state);
+  try{if(ac.renderCapacity){ac.renderCapacity.addEventListener('update',e=>{if(e.underrunRatio>.01||e.averageLoad>.85)rcBad=true});ac.renderCapacity.start({updateInterval:1})}}catch(_){}log('sound engine started, '+ac.sampleRate+' Hz');
+  // white-noise buffer for the shush
+  nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);
+  {const d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+  // root drone: soft stack of sines; partner oscillators (P) are detuned by the chorus width
+  const rg=ac.createGain();rg.gain.value=0;
+  // gentle saturation adds overtones so the low root is audible on small phone speakers
+  const sh=ac.createWaveShaper(),cv2=new Float32Array(1024);
+  for(let i=0;i<1024;i++){const x=i/511.5-1;cv2[i]=Math.tanh(2.2*x)/Math.tanh(2.2)}
+  sh.curve=cv2;sh.oversample=LV.over;
+  // pre/post gains keep the shaper's input under +-0.7 so it saturates softly and never hard-clips
+  const pre=ac.createGain();pre.gain.value=.45;const post=ac.createGain();post.gain.value=1.1;
+  const rf=lpf(600),rf2=lpf(600);
+  rg.connect(pre);pre.connect(sh);sh.connect(post);post.connect(rf);rf.connect(rf2);rf2.connect(master);
+  const rl=lfo(.05,.2,[]);
+  const rc=ac.createGain(),rs=ac.createGain();rs.gain.value=0;rc.connect(rg);rs.connect(rg);
+  // the drone's tones only run while a finger is using it (see rootOn / rootOff)
+  root={root:true,g:rg,cg:rc,sg:rs,filt:rf,filt2:rf2,vib:rl,base:.9,busy:false,f:110,fc:110,osc:[],live:false,offT:null};
+  // faint airy breath
+  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;
+  const bp=ac.createBiquadFilter();bp.type='bandpass';bp.frequency.value=380;bp.Q.value=1.1;
+  air=ac.createGain();air.gain.value=0;ns.connect(bp);bp.connect(air);air.connect(lp);ns.start();
+  senseAudio();
+}
+// extra fingers: higher tones that sit on the A root (55 Hz)
+// E4 A4 B4 C#5 E5 F#5 A5 B5 C#6 - fifths, octaves, 9th, 3rd, 6th: open and consonant
+const TONES=[329.63,440,493.88,554.37,659.25,739.99,880,987.77,1108.73],used=new Set();
+function lpf(f){const b=ac.createBiquadFilter();b.type='lowpass';b.Q.value=.6;b.frequency.value=f;return b}
+// one pitch-control source per voice, shared by its oscillators (no automatic wobble: offset 0 = in tune).
+// Each oscillator's frequency moves by f*0.002*offset, so offset = cents*0.289 bends the whole voice.
+function lfo(lo,hi,nodes){
+  // older browsers without ConstantSource: a do-nothing stand-in (no vibrato, everything else works)
+  if(!ac.createConstantSource)return {offset:{value:0,setTargetAtTime(){}},connect(){}};
+  const c=ac.createConstantSource();c.offset.value=0;c.start();nodes.push(c);return c;
+}
+// one slowly-wavering sine into dest
+function osc(f,g,det,dest,nodes,l){
+  // (every tone also follows the shared key shift, see the microphone section)
+  const o=ac.createOscillator(),v=ac.createGain();o.type='sine';o.frequency.value=f;o.detune.value=det||0;v.gain.value=g;
+  const lg=ac.createGain();lg.gain.value=f*.002;
+  l.connect(lg);lg.connect(o.frequency);if(keyNode)keyNode.connect(o.detune);o.connect(v);v.connect(dest);o.start();nodes.push(o);
+}
+// ---- CPU guard ----------------------------------------------------------------
+// Every running sound is registered with a cost (roughly its oscillator count) and a tier.
+// If the total goes over the budget, the lowest tier goes first, oldest first, with a short fade:
+//   0 tap bells  <  1 released notes still fading  <  2 flung trails  <  3 held fingers  <  4 root drone (never cut)
+// The budget itself adapts: if the audio clock falls behind real time or frames start stalling
+// (signs the phone can't keep up), it drops to 75% of what's playing; after 5 s of smooth running
+// it creeps back up.
+const BUDGET_MAX=150,BUDGET_MIN=31,COST_ROOT=18,COST_VOICE=13,COST_STRIKE=4;
+const sounds=new Set();let budget=BUDGET_MAX;
+function costNow(){let c=ac&&root&&root.live?COST_ROOT:0;for(const r of sounds)c+=r.cost;return c}
+function kill(r){
+  sounds.delete(r);
+  if(r.kind==='strike'){r.stop();return}
+  const v=r.voice;
+  for(const t of touches.values())if(t.voice===v)t.voice=null;
+  const gi=ghosts.findIndex(g=>g.voice===v);if(gi>=0)ghosts.splice(gi,1);
+  dropVoice(v,true);
+}
+function enforce(){
+  let c=costNow();if(c<=budget)return;
+  const list=[...sounds].filter(r=>r.tier<4).sort((a,b)=>a.tier-b.tier||a.t-b.t);
+  for(const r of list){if(c<=budget)break;c-=r.cost;kill(r)}
+}
+let monA=0,monW=0,frames=0,slow=0,healthy=0,warm=0;
+function monitor(now,dt){
+  frames++;if(dt>.045)slow++;
+  if(!ac||ac.state!=='running'){monW=0;warm=0;return}
+  if(!monW){monA=ac.currentTime;monW=now;frames=slow=0;return}
+  // 2 s windows: long enough that the audio clock's chunky updates don't cause false alarms
+  if(now-monW<2000)return;
+  if(warm<1){warm++;monA=ac.currentTime;monW=now;frames=slow=0;return}
+  const ratio=(ac.currentTime-monA)/((now-monW)/1000);
+  const soundBad=ratio<.95||rcBad,visBad=slow/frames>.2;rcBad=false;
+  // screen stalling: lighten the visuals first
+  if(visBad){log('screen stalling ('+Math.round(slow/frames*100)+'% slow frames)');
+    if(++vRun>=2&&VQ>0){vRun=0;stepDowns++;chooseVisual(VQ-1,'stepped down while playing')}}else vRun=0;
+  if(soundBad){budget=Math.max(BUDGET_MIN,Math.min(budget,costNow())*.75);healthy=0;
+    log('sound falling behind (clock '+(ratio*100).toFixed(0)+'%)');
+    if(++badRun>=2&&Q>0){badRun=0;stepDowns++;choose(Q-1,'stepped down while playing');return}}
+  else{badRun=0;if((healthy+=2)>=6){budget=Math.min(BUDGET_MAX,budget+13);healthy=4}}
+  monA=ac.currentTime;monW=now;frames=slow=0;
+}
+// start the drone's tones when a finger takes the drone; stop them a little after it's released
+function rootOn(){
+  clearTimeout(root.offT);if(root.live)return;
+  LV.root.forEach(([f,g,d])=>osc(f,g,d,root.cg,root.osc,root.vib));
+  LV.rootSpread.forEach(([f,g])=>osc(f,g,0,root.sg,root.osc,root.vib));
+  root.live=true;
+}
+function rootOff(){
+  const r=root;clearTimeout(r.offT);
+  r.offT=setTimeout(()=>{if(r.busy)return;r.osc.forEach(o=>{try{o.stop()}catch(_){}});r.osc=[];r.live=false},2600);
+}
+function takeVoice(){
+  if(!ac)return null;
+  if(!root.busy){root.busy=true;rootOn();return root}
+  if(used.size>=Math.min(MAX_EXTRA,LV.extra))return null;
+  let s=1;while(used.has(s))s++;used.add(s);
+  const f=TONES[(s-1)%TONES.length]*(s>TONES.length?2:1);
+  const g=ac.createGain();g.gain.value=0;
+  const vf=lpf(f*3),vf2=lpf(f*3);
+  g.connect(vf);vf.connect(vf2);vf2.connect(master);
+  const nodes=[],cg=ac.createGain(),sg=ac.createGain();sg.gain.value=0;cg.connect(g);sg.connect(g);
+  const vl=lfo(.15,.35,nodes);
+  // fundamental cluster plus overtone series 2..8 (about 1/n falloff) for the filter to sweep
+  LV.voice.forEach(([m,a,d])=>osc(f*m,a,d,cg,nodes,vl));
+  // spread: octave below, fifth above, octave above
+  LV.vspread.forEach(([m,a])=>osc(f*m,a,0,sg,nodes,vl));
+  const v={s,g,cg,sg,filt:vf,filt2:vf2,vib:vl,nodes,base:.12,f,fc:f};
+  v.rec={kind:'voice',tier:3,cost:COST_VOICE,t:performance.now(),voice:v};sounds.add(v.rec);
+  return v;
+}
+// tap: soft mallet strike, quick attack and ~1 s ring, a little inharmonic shimmer
+function strike(v,str){
+  if(!v||!ac)return;
+  str=Number.isFinite(str)?Math.min(1,Math.max(0,str)):.5;
+  // Bells are voiced to carry on small phone speakers. The first finger's bell is A3 (220 Hz), below every
+  // other note, with strong 2nd and 3rd overtones: a phone speaker plays those, and the ear still hears 220 Hz.
+  // Soft taps (bottom left) are 24 dB down: clearly quieter but still audible.
+  const t=ac.currentTime,f=v.root?220:v.f,amp=(v.root?.2:.16)*Math.pow(10,-24*(1-str)/20);
+  const g=ac.createGain();g.connect(master);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);
+  g.gain.exponentialRampToValueAtTime(.0005,t+1.4);
+  const os=[];
+  (v.root?[[1,.8],[2,.6],[3,.32],[4,.14],[.5,.06]]:[[1,1],[2,.35],[3,.15],[4.2,.08],[5.4,.06]]).forEach(([m,a])=>{
+    const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
+    og.gain.setValueAtTime(a,t);og.gain.exponentialRampToValueAtTime(a*.01,t+(m>1.5?.5:1.4));
+    if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(t);o.stop(t+1.5);os.push(o);
+  });
+  const rec={kind:'strike',tier:0,cost:COST_STRIKE,t:performance.now(),stop(){
+    const n=ac.currentTime;g.gain.cancelScheduledValues(n);g.gain.setTargetAtTime(0,n,.05);
+    os.forEach(o=>{try{o.stop(n+.3)}catch(e){}});
+  }};
+  sounds.add(rec);
+  const bells=[...sounds].filter(r=>r.kind==='strike').sort((a,b)=>a.t-b.t);
+  for(let i=0;i<bells.length-MAX_STRIKES;i++)kill(bells[i]);
+  enforce();
+  setTimeout(()=>{sounds.delete(rec);g.disconnect()},1600);
+}
+// release a voice: fade out, then stop its oscillators (fast = being cut by the CPU guard)
+function dropVoice(v,fast){
+  if(!v)return;
+  const t=ac.currentTime;v.g.gain.cancelScheduledValues(t);v.g.gain.setTargetAtTime(0,t,fast?.1:.35);v.g.gain._v=0;
+  if(v.root){v.busy=false;rootOff();return}
+  used.delete(v.s);
+  if(sounds.has(v.rec)){v.rec.tier=1;v.rec.t=performance.now()}
+  clearTimeout(v.timer);
+  v.timer=setTimeout(()=>{sounds.delete(v.rec);v.nodes.forEach(o=>{try{o.stop()}catch(e){}});v.g.disconnect()},fast?600:2200);
+}
+function tickSound(now,dt){
+  if(!ac)return;
+  const ct=ac.currentTime;
+  let right=0;
+  for(const t of [...touches.values(),...ghosts]){
+    right=Math.max(right,Math.min(Math.max(t.x/W,0),1));
+    const D=Math.hypot(W,H);
+    // speed in screen diagonals per second -> intensity 0..1 (fast to rise, slower to settle)
+    const sp=dt>0?Math.hypot(t.x-t.px,t.y-t.py)/dt/D:0;
+    const want=Math.pow(Math.min(Math.max((sp-SLOW_SPEED)/(FULL_SPEED-SLOW_SPEED),0),1),1.5);
+    t.int+=(want-t.int)*Math.min(1,dt*(want>t.int?4:2));
+    t.spd=(t.spd||0)+(sp-(t.spd||0))*Math.min(1,dt*4);
+    // size of the path traced in the last WIN ms: bounding-box diagonal as a share of the screen's
+    t.hist.push(t.x,t.y,now);
+    while(t.hist.length>3&&now-t.hist[2]>WIN)t.hist.splice(0,3);
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+    for(let i=0;i<t.hist.length;i+=3){const x=t.hist[i],y=t.hist[i+1];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+    const ext=Math.min(Math.hypot(x1-x0,y1-y0)/D/EXT_FULL,1);
+    const perT=PER_MAX*Math.pow(PER_MIN/PER_MAX,t.int);
+    t.ext+=(ext-t.ext)*Math.min(1,dt*4);
+    t.per+=(perT-t.per)*Math.min(1,dt*3);
+    t.ph=(t.ph+dt/t.per)%1;
+    // direction of travel: 0 = horizontal, 1 = vertical (held when nearly still)
+    if(dt>0){const k=Math.min(1,dt*8);t.vx+=((t.x-t.px)/dt-t.vx)*k;t.vy+=((t.y-t.py)/dt-t.vy)*k}
+    const ax=Math.abs(t.vx),ay=Math.abs(t.vy);
+    if(ax+ay>D*.03)t.vert+=(ay/(ax+ay)-t.vert)*Math.min(1,dt*6);
+    const sm=(a,b,x)=>Math.min(Math.max((x-a)/(b-a),0),1);
+    // finger vibrato: is the finger holding one spot? (extent of the last 0.6 s)
+    let lx0=1e9,lx1=-1e9,ly0=1e9,ly1=-1e9;
+    for(let i=t.hist.length-3;i>=0&&now-t.hist[i+2]<600;i-=3){const x=t.hist[i],y=t.hist[i+1];if(x<lx0)lx0=x;if(x>lx1)lx1=x;if(y<ly0)ly0=y;if(y>ly1)ly1=y}
+    const gate=0; // Mist dance (dev): no vibrato pitch bend (the phone's jitter would set it off)
+    if(t.cx===undefined){t.cx=t.x;t.cy=t.y}
+    {const k=Math.min(1,dt*2.5);t.cx+=(t.x-t.cx)*k;t.cy+=(t.y-t.cy)*k}
+    const off=Math.max(-1,Math.min(1,((t.x-t.cx)+(t.cy-t.y))/(WOB_PX*D)));
+    t.wob=(t.wob||0)+(Math.abs(off)-(t.wob||0))*Math.min(1,dt*3);
+    const wobbling=gate*Math.min(t.wob*2,1);
+    const v=t.voice;if(!v)continue;
+    setP(v.vib.offset,gate*off*VIB_CENTS*.289,.015,ct);
+    // breathing depth: full when slow, none at medium pace, back when fast; off while wobbling
+    const calm=sm(CALM_IN[0],CALM_IN[1],t.spd)*(1-sm(CALM_OUT[0],CALM_OUT[1],t.spd));
+    const depth=(1-calm)*(1-wobbling);
+    const sw=(1-Math.cos(2*Math.PI*t.ph))/2;
+    const extEff=t.dance?1:Math.max(t.ext,.75*wobbling); // Mist dance (dev): the thumb's note isn't quieter for a small line
+    const lvl=Math.pow(10,(-RANGE_DB*(1-extEff)-SWELL_DB*depth*(1-sw))/20)*(t.fade??1)*noteGain; // Mist dance (dev): follows movement speed
+    // Mist dance (dev): a thrown note keeps the loudness it was thrown with, fading as it glides
+    t.lastGain=v.base*lvl;setP(v.g.gain,t.fixedGain!=null?t.fixedGain*(t.fade??1):v.base*lvl,.06,ct);
+    // tone spacing from direction: horizontal = tight cluster, vertical = fanned-out intervals
+    setP(v.cg.gain,1-.45*t.vert,.08,ct);
+    setP(v.sg.gain,t.vert,.08,ct);
+    // position: higher = brighter
+    const px=Math.min(Math.max(t.x/W,0),1),py=Math.min(Math.max(1-t.y/H,0),1);
+    const cut=v.fc*BR_LO*Math.pow(BR_HI/BR_LO,py);
+    setP(v.filt.frequency,cut,.06,ct);setP(v.filt2.frequency,cut,.06,ct);
+  }
+  const airT=held?AIR_MAX*right*right*(.6+.4*(1-Math.cos(2*Math.PI*(now-t0)/AIR_PERIOD))/2):0;
+  setP(air.gain,airT,held?.08:.8,ct);
+}
+
+// which note the next new touch would get (for a tap's bell and colour, without building the note)
+function peekNote(){
+  if(!ac||!root.busy)return {root:true,f:110,ci:0};
+  let s=1;while(used.has(s))s++;
+  return {root:false,s,f:TONES[(s-1)%TONES.length]*(s>TONES.length?2:1),ci:colourOf({s})};
+}
+function down(e){
+  e.preventDefault();
+  initAudio();if(!held){held=true;t0=performance.now()}
+  touches.set(e.pointerId,{x:e.clientX,y:e.clientY,px:e.clientX,py:e.clientY,acc:0,int:0,ext:0,vx:0,vy:0,vert:.5,hist:[],per:PER_MAX,ph:.5,start:performance.now(),sx:e.clientX,sy:e.clientY,far:0,pmax:0,voice:null,want:true});
+  {const t=touches.get(e.pointerId);t.ci=peekNote().ci}
+  notePressure(touches.get(e.pointerId),e);
+  try{cv.setPointerCapture(e.pointerId)}catch(_){}
+}
+function notePressure(t,e){
+  const p=e.pressure;
+  // most touch screens report a fixed 0, 0.5 or 1; anything else means real pressure sensing
+  if(e.pointerType==='touch'&&p>0&&p!==.5&&p!==1)realPressure=true;
+  if(p>t.pmax)t.pmax=p;
+}
+function tapStrength(t){
+  if(realPressure&&t.pmax>0)return Math.min(1,Math.max(0,(t.pmax-.05)/.6));
+  const px=Math.min(Math.max(t.sx/W,0),1),py=Math.min(Math.max(1-t.sy/H,0),1);
+  return (px+py)/2;
+}
+function move(e){
+  const t=touches.get(e.pointerId);if(!t)return;
+  t.x=e.clientX;t.y=e.clientY;
+  t.far=Math.max(t.far,Math.hypot(t.x-t.sx,t.y-t.sy));
+  (t.path||(t.path=[[t.sx,t.sy]])).push([t.x,t.y]);if(t.path.length>600)t.path.splice(0,100);
+  notePressure(t,e);
+}
+// full screen: browsers only allow it right after a tap is lifted, so try on every lift
+// while not already full screen (refusals, e.g. on iPhone, are ignored). Also resume audio here,
+// since some phones only unlock sound on a finger lift.
+// Sound first: phones only let sound start or resume straight after a touch, and a full-screen
+// request can use up that permission, so sound is always woken before full screen is tried.
+// If the browser refuses full screen once, it isn't asked again (so it can't keep blocking sound).
+let fsRefused=false,unlocked=false;
+function unlockAudio(){
+  if(!ac)return;
+  if(ac.state!=='running'&&ac.resume){try{const p=ac.resume();p&&p.catch&&p.catch(e=>log('resume refused: '+(e&&e.name||e)))}catch(e){log('resume error')}}
+  // play one silent sample inside the touch: some phones only fully open the sound output this way
+  if(!unlocked){try{const b=ac.createBuffer(1,1,ac.sampleRate),s=ac.createBufferSource();s.buffer=b;s.connect(ac.destination);s.start(0);unlocked=true}catch(_){}}
+}
+// full screen starts on the first finger lift (sound is woken first, see unlockAudio)
+const FULL_SCREEN=true;
+function goFull(){
+  if(!FULL_SCREEN)return;
+  if(window.top!==window)return; // inside the start screen: it went full screen when the page was chosen
+  const d=document,el=d.documentElement;
+  if(fsRefused||d.fullscreenElement||d.webkitFullscreenElement)return;
+  const f=el.requestFullscreen||el.webkitRequestFullscreen;if(!f){fsRefused=true;return}
+  try{const p=f.call(el,{navigationUI:'hide'});p&&p.then&&p.then(lockOrientation,()=>{fsRefused=true})}catch(_){fsRefused=true}
+}
+// Keep the screen from rotating when the phone is tilted: lock it to the way it's held now.
+// Browsers only allow this in full screen (Android Chrome); where it isn't supported (iPhone) it's ignored.
+function lockOrientation(){
+  const o=screen.orientation;if(!o||!o.lock)return;
+  const want=(o.type||'portrait-primary').startsWith('landscape')?'landscape':'portrait';
+  try{const p=o.lock(want);p&&p.then&&p.then(()=>log('screen rotation locked ('+want+')'),e=>log('rotation lock refused: '+(e&&e.name||e)))}catch(_){}
+}
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement)lockOrientation()});
+// extra wake-up points: these touch events count as permission on Android even when others don't
+for(const k of ['touchend','click'])addEventListener(k,unlockAudio,{passive:true});
+function up(e){
+  unlockAudio();startTilt();startMic();if(micDone)goFull();
+  const t=touches.get(e.pointerId);
+  if(t&&e.type==='pointerup'&&performance.now()-t.start<TAP_MS&&t.far<TAP_PX){
+    const str=tapStrength(t),n=peekNote();strike(n,str);
+    ripples.push({x:t.sx,y:t.sy,ci:n.ci,age:0,str,life:1.9+1.6*str});
+    const cap=Math.min(VL.maxRip,budget<BUDGET_MAX*.8?3:MAX_RIPPLES);
+    for(let i=0;i<ripples.length-cap;i++){const o=ripples[i];o.life=Math.min(o.life,o.age+.35)}
+    while(ripples.length>cap*2)ripples.shift();
+  }
+  if(t&&e.type==='pointerup'&&t.path&&touches.size===1&&lastSing>t.start){
+    const sh=shapeOf(t.path),cxp=t.path.reduce((a,p)=>a+p[0],0)/t.path.length,cyp=t.path.reduce((a,p)=>a+p[1],0)/t.path.length;
+    if(sh==='V')setFlute(true,cxp,cyp);else if(sh==='^')setFlute(false,cxp,cyp);
+  }
+  if(t){
+    const sp=Math.hypot(t.vx,t.vy)/Math.hypot(W,H);
+    if(e.type==='pointerup'&&t.voice&&sp>FLING){t.age=0;t.fade=1;ghosts.push(t);if(t.voice.rec)t.voice.rec.tier=2}
+    else dropVoice(t.voice);
+  }
+  touches.delete(e.pointerId);if(!touches.size)held=false}
+// Mist dance (dev): the screen is a thumb switch, not a drawing surface (see the dance code at the end)
+addEventListener('contextmenu',e=>e.preventDefault());
+// Pause only if the page stays hidden for over a second: some phones report the page as hidden
+// for a moment while switching to full screen, and that must not stop the sound.
+let hideTimer=null;
+document.addEventListener('visibilitychange',()=>{
+  clearTimeout(hideTimer);
+  if(document.hidden)hideTimer=setTimeout(()=>{if(document.hidden){touches.forEach(t=>dropVoice(t.voice));touches.clear();ghosts.forEach(g=>dropVoice(g.voice));ghosts.length=0;held=false;ac&&ac.suspend&&ac.suspend()}},1000);
+  else unlockAudio();
+});
+
+// readout for checking sound on a phone: add #debug to the address
+let hc=0;const DBG=location.hash==='#debug';
+let dbgEl=null;
+if(DBG){dbgEl=document.createElement('div');dbgEl.style.cssText='position:fixed;top:0;left:0;padding:10px 12px;color:#9fb0d0;font:12px/1.45 ui-monospace,Menlo,monospace;white-space:pre;pointer-events:none;z-index:9';document.body.appendChild(dbgEl)}
+addEventListener('resize',()=>log('resize '+innerWidth+'x'+innerHeight));
+document.addEventListener('fullscreenchange',()=>log('full screen '+(document.fullscreenElement?'on':'off')));
+
+document.addEventListener('visibilitychange',()=>log(document.hidden?'page hidden':'page visible'));
+function dbgShow(){
+  if(!DBG)return;
+  let peak=0;if(watch&&ac&&ac.state==='running'){watch.getFloatTimeDomainData(wbuf);for(const v of wbuf)peak=Math.max(peak,Math.abs(v))}
+  dbgEl.textContent=`sound check\n`+
+    `engine: ${ac?ac.state:'not started'}  ${ac?ac.sampleRate+' Hz':''}\n`+
+    `clock: ${ac?ac.currentTime.toFixed(1)+'s':'-'}  latency: ${ac&&ac.baseLatency!=null?(ac.baseLatency*1000).toFixed(0)+'ms':'-'}\n`+
+    `output level: ${Number.isFinite(peak)?(peak*100).toFixed(1)+'%':'NOT A NUMBER'}\n`+
+    `sound: ${LV.name} (${benchMs==null?'-':benchMs+' ms'})  visuals: ${VL.name} (${visMs==null?'-':visMs+' ms'})\n`+
+    `step-downs: ${stepDowns}\n`+
+    `sounds playing: ${sounds.size}  rebuilds: ${resets}\n`+
+    `mic: ${micState}  level ${(mLevel*100).toFixed(1)}%  pitch ${mPitch?mPitch.toFixed(0)+' Hz':'-'} (${(mConf*100).toFixed(0)}%)\n`+
+    `shhh: ${(blowEnv*100).toFixed(0)}% (hiss ${shhDb.toFixed(0)} dB, ${(shhRatio*100).toFixed(0)}% high)  sung: ${singNote!=null?noteName(singNote):'-'}  flute: ${fluteOn?'on':'off'}  key shift: ${keyCents/100}\n`+
+    `tilt: ${tiltState} (${tiltEvents} readings)  x ${(tiltX*100).toFixed(0)}%  y ${(tiltY*100).toFixed(0)}%  brass ${brassW.map(w=>Math.round(w*100)).join('/')}\n`+
+    `screen: ${W}x${H}\n`+`--\n`+dlog.join('\n');
+}
+let last=performance.now();
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  // glide flung ghosts: decelerate, bounce off edges, fade; release the note when done
+  for(let i=ghosts.length-1;i>=0;i--){
+    const g=ghosts[i];g.age+=dt;
+    const k=Math.exp(-FRICTION*dt);g.vx*=k;g.vy*=k;
+    g.x+=g.vx*dt;g.y+=g.vy*dt;
+    if(g.x<0){g.x=-g.x;g.vx=-g.vx}if(g.x>W){g.x=2*W-g.x;g.vx=-g.vx}
+    if(g.y<0){g.y=-g.y;g.vy=-g.vy}if(g.y>H){g.y=2*H-g.y;g.vy=-g.vy}
+    g.fade=Math.max(0,1-g.age/TRAIL)**1.5;
+    if(g.fade<=0){dropVoice(g.voice);ghosts.splice(i,1)}
+  }
+  // give a touch its note only once it's clearly a hold or a drag, not a tap
+  for(const t of touches.values())if(t.want&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
+    t.want=false;t.voice=takeVoice();t.ci=colourOf(t.voice);
+  }
+  monitor(now,dt);enforce();micTick(now,dt);if((++hc&15)===0){checkSound();dbgShow()}
+  tickSound(now,dt);
+  // feed: fizz always while touching, cloud only along movement (ghosts make cloud, no fizz)
+  for(const t of [...touches.values(),...ghosts]){
+    // no mist until it's clearly not a tap (held past TAP_MS or moved)
+    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
+    const dx=t.x-t.px,dy=t.y-t.py,d=Math.hypot(dx,dy);
+    t.acc+=d;
+    const step=7;
+    if(t.acc>=step){
+      const n=Math.floor(t.acc/step);
+      for(let i=0;i<n;i++){const f=(i+1)/n;puff(t.px+dx*f,t.py+dy*f,dx,dy,t.ci)}
+      t.acc-=n*step;
+    }
+    t.px=t.x;t.py=t.y;
+  }
+
+  cx.globalCompositeOperation='source-over';
+  cx.fillStyle='#000';cx.fillRect(0,0,W,H);
+  cx.globalCompositeOperation='lighter';
+
+  for(let i=cloud.length-1;i>=0;i--){
+    const p=cloud[i];p.age+=dt;
+    const k=p.age<p.hold?1:1-(p.age-p.hold)/p.fade;
+    if(k<=0){cloud.splice(i,1);continue}
+    const bw=Math.pow(blowEnv,1.4);p.vx+=(tiltX*ROLL+rnd(-.05,.05)*bw)*dt*60;p.vy+=(tiltY*ROLL-.25*bw)*dt*60;
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.985;p.vy*=.985;
+    p.vx+=rnd(-.01,.01);p.vy+=rnd(-.01,.01)-.002;
+    p.r+=p.gr*(p.age<p.hold?1:3);
+    const fadeIn=Math.min(p.age/.25,1);
+    cx.globalAlpha=p.a*k*k*fadeIn;
+    const s=p.r*2;cx.drawImage(sprs[p.ci],p.x-p.r,p.y-p.r,s,s);
+  }
+  for(let i=fizz.length-1;i>=0;i--){
+    const p=fizz[i];p.age+=dt;
+    const k=1-p.age/p.life;
+    if(k<=0){fizz.splice(i,1);continue}
+    p.vx+=tiltX*ROLL*1.5*dt*60;p.vy+=(tiltY*ROLL*1.5-.38*Math.pow(blowEnv,1.4))*dt*60;
+    p.x+=p.vx;p.y+=p.vy;p.vx*=.96;p.vy*=.96;
+    cx.globalAlpha=p.a*k*(.6+Math.random()*.4);
+    const s=p.r*2*(1+(1-k));cx.drawImage(sprs[p.ci],p.x-s/2,p.y-s/2,s,s);
+  }
+  // blowing: fresh mist rises from the bottom edge and is carried up by the breath
+  // soft breath: the odd faint wisp drifting slowly up; hard blowing: plenty of mist, fast
+  if(blowEnv>.02){
+    const e=Math.pow(blowEnv,1.6),want=e*6*dt*60;let n=Math.floor(want);if(Math.random()<want-n)n++;
+    for(let i=0;i<Math.min(n,6);i++){puff(rnd(0,W),H+rnd(0,20),0,0,0);const p=cloud[cloud.length-1];
+      p.vy=-(.35+rnd(.6,1.4)*4*blowEnv*blowEnv);p.vx=rnd(-.4,.4)*(.3+blowEnv);p.a*=.35+.5*blowEnv}}
+  // brass glow: a soft coloured light from the edge whose note is playing, throbbing gently;
+  // it reaches further in and glows stronger the louder that note is
+  if(brass||brassW.some(w=>w>.01)){
+    const th=.88+.12*Math.sin(now/1000*2*Math.PI*.24);
+    for(let i=0;i<4;i++){const w=brassW[i];if(w<.01)continue;
+      const c=BRASS_COL[i].join(','),reach=(i%2?W:H)*(.06+.3*w),al=(.05+.17*w)*th;
+      let g;if(i===0)g=cx.createLinearGradient(0,0,0,reach);else if(i===2)g=cx.createLinearGradient(0,H,0,H-reach);
+      else if(i===1)g=cx.createLinearGradient(W,0,W-reach,0);else g=cx.createLinearGradient(0,0,reach,0);
+      g.addColorStop(0,`rgba(${c},${al})`);g.addColorStop(1,`rgba(${c},0)`);
+      cx.globalAlpha=1;cx.fillStyle=g;
+      if(i===0)cx.fillRect(0,0,W,reach);else if(i===2)cx.fillRect(0,H-reach,W,reach);else if(i===1)cx.fillRect(W-reach,0,reach,H);else cx.fillRect(0,0,reach,H);
+    }
+  }
+  // ripples: two soft rings of faint light spreading over the black; they nudge cloud outward
+  rframe++;
+  const rings=[[1,1],[.62,.55],[.36,.3]].slice(0,Math.min(VL.rings,ripples.length<=2?3:ripples.length<=3?2:1));
+  for(let i=ripples.length-1;i>=0;i--){
+    const r=ripples[i];r.age+=dt;
+    const k=1-r.age/r.life;if(k<=0){ripples.splice(i,1);continue}
+    const sp=100+170*r.str,R=r.age*sp;
+    for(const [m,a] of rings){
+      const rr=R*m,w=6+14*r.age*m;if(rr<1)continue;
+      const al=(.06+.16*r.str)*a*k*k;
+      const c=PAL[r.ci].join(',');
+      // light visuals: a plain soft line instead of a gradient ring (much cheaper to draw)
+      if(VQ===0){cx.globalAlpha=1;cx.strokeStyle=`rgba(${c},${al*.7})`;cx.lineWidth=w*.9;cx.beginPath();cx.arc(r.x,r.y,rr,0,Math.PI*2);cx.stroke();continue}
+      const g=cx.createRadialGradient(r.x,r.y,Math.max(0,rr-w),r.x,r.y,rr+w);
+      g.addColorStop(0,`rgba(${c},0)`);g.addColorStop(.45,`rgba(${c},${al})`);
+      g.addColorStop(.6,`rgba(${c},${al*.6})`);g.addColorStop(1,`rgba(${c},0)`);
+      cx.globalAlpha=1;cx.fillStyle=g;cx.beginPath();cx.arc(r.x,r.y,rr+w,0,Math.PI*2);
+      if(rr-w>0)cx.arc(r.x,r.y,rr-w,0,Math.PI*2,true);cx.fill();
+    }
+    if(VL.push&&i>=ripples.length-2&&rframe%2===0)for(const p of cloud){
+      const dx=p.x-r.x,dy=p.y-r.y,d=Math.hypot(dx,dy);
+      if(d>0&&Math.abs(d-R)<20){const f=.5*r.str*k/d;p.vx+=dx*f;p.vy+=dy*f}
+    }
+  }
+  cx.globalAlpha=1;
+  if(cloud.length>VL.cloud)cloud.splice(0,cloud.length-VL.cloud);
+  drawWipe(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+checkStart();setTimeout(benchmark,300);
+// ===== Mist dance (dev) ==============================================================
+// Everything from Mist is switched off except tilt (rolling mist and brass, exactly as in Mist). Added:
+//  - bells from quick movements, their note set by which edge or corner of the phone is highest; a bright strike
+//    that quickly rounds off and fades gradually (more slowly while you keep moving): louder the harder the acceleration, ringing on longer the longer the movement;
+//    silent while any finger is on the screen
+//  - Mist's soft shush while the phone faces down (off when it faces any other way), stronger and brighter the faster you move
+//  - the thumb's note gets louder the faster the phone moves
+//  - while the thumb is down, a jab throws the thumb's note (as loud as it was, fading as it glides) instead of
+//    ringing a bell, and the thumb carries straight on with the next note up
+//  - with any finger down, a swipe of another finger away from the nearest one moves that finger's note up,
+//    towards it down;
+//    other fingers held fairly still play their own notes, as extra fingers do in Mist, and draw with the
+//    phone's movement exactly as the thumb does (starting from where each finger rests), even after the thumb lifts
+//  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
+//    its note, just as dragging a finger does in Mist
+{
+const B_ON=4,B_OFF=2,B_FULL=20;   // m/s² (gravity removed): a movement starts above B_ON, ends below B_OFF, full strength at B_FULL
+const PX_PER_MS=700,DRAG=2.5,DEAD=.25; // virtual finger: px per (m/s), how quickly it slows, ignored acceleration (sensor noise)
+const MAX_BELLS=6;
+const J_ON=10; // m/s²: with the thumb down only a good hard flick throws the note; anything gentler just draws
+const DEBUG=/debug/.test(location.hash+location.search);
+let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
+let spd=0; // how fast the phone is moving, 0..1 (smoothed)
+// --- start screen ---
+const st=document.createElement('div');
+st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up. Swipe another finger away from a finger that\u2019s down for a higher note, or towards it for a lower one. Rest more fingers still to add their notes.</small>';
+st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
+document.body.appendChild(st);
+const css=document.createElement('style');
+css.textContent='#dstart b{font-weight:200;font-size:clamp(32px,9vw,48px);line-height:1.2;max-width:12em;text-shadow:0 0 26px rgba(200,215,255,.4)}#dstart span{font-size:clamp(22px,6.2vw,30px);opacity:.85}#dstart small{font-size:15px;opacity:.6;max-width:22em}#dmsg{position:fixed;left:0;right:0;bottom:calc(24px + env(safe-area-inset-bottom));text-align:center;color:rgba(214,226,255,.6);font:300 15px system-ui,sans-serif;padding:0 24px;pointer-events:none}#ddbg{position:fixed;left:8px;bottom:8px;color:#9fb0d8;font:12px/1.35 ui-monospace,monospace;white-space:pre;pointer-events:none}';
+document.head.appendChild(css);st.id='dstart';
+const dmsg=document.createElement('div');dmsg.id='dmsg';document.body.appendChild(dmsg);
+const ddbg=document.createElement('div');ddbg.id='ddbg';if(DEBUG)document.body.appendChild(ddbg);
+let started=false;
 function onMotion(e){
-  events++;
-  let ax,ay,az;
+  motionEvents++;
   const a=e.acceleration;
   if(a&&a.x!=null){ax=a.x;ay=a.y;az=a.z}
   else{const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;
-    // no separate reading without gravity: take gravity out with a slow average
     if(!grav)grav={x:g.x,y:g.y,z:g.z};const k=.08;grav.x+=(g.x-grav.x)*k;grav.y+=(g.y-grav.y)*k;grav.z+=(g.z-grav.z)*k;
     ax=g.x-grav.x;ay=g.y-grav.y;az=g.z-grav.z}
-  const mag=Math.hypot(ax,ay,az);
-  eTarget=Math.min(1,mag/E_FULL);
-  // hits: the top of a sharp peak in the jolt
-  const now=performance.now();
-  if(mag>HIT_AT){if(mag>prevMag){rising=true;peak=mag}}
-  if(rising&&mag<prevMag){rising=false;if(now-lastHit>HIT_GAP){lastHit=now;hit(Math.min(1,(peak-HIT_AT)/(HIT_FULL-HIT_AT)),ax,ay)}}
-  prevMag=mag;
-  const r=e.rotationRate;
-  if(r){const rb=r.beta||0,rg=r.gamma||0,ra=r.alpha||0;
-    // swinging: turning about the phone's width or height; spinning: turning about the screen's axis
-    swX=rg/SWING_FULL;swY=rb/SWING_FULL;
-    swing=Math.min(1,Math.hypot(rb,rg)/SWING_FULL);spin=Math.min(1,Math.abs(ra)/SWING_FULL)*Math.sign(ra)}
+  mag=Math.hypot(ax,ay,az);
+  const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
+  // no bells while any finger is on the screen (the thumb, or fingers still resting after it lifts)
+  if(thumb!==null)jabTick();else if(!others.size)bellTick();
 }
-
-// ---- sound ----
-let ac=null,master=null,pad=null,padF=null,padG=null,pan=null,whoosh=null,echo=null;
-function setP(p,v,tc){p.setTargetAtTime(v,ac.currentTime,tc)}
-function initAudio(){
-  if(ac)return;
-  ac=new(window.AudioContext||window.webkitAudioContext)({latencyHint:'playback'});
-  const lim=ac.createDynamicsCompressor();lim.threshold.value=-10;lim.ratio.value=12;lim.attack.value=.003;lim.release.value=.25;lim.connect(ac.destination);
-  master=ac.createGain();master.gain.value=.9;master.connect(lim);
-  // a soft echo (cheap in place of reverb)
-  echo=ac.createDelay(1);echo.delayTime.value=.32;const fb=ac.createGain();fb.gain.value=.38;const el=ac.createBiquadFilter();el.type='lowpass';el.frequency.value=2200;
-  echo.connect(el);el.connect(fb);fb.connect(echo);const ew=ac.createGain();ew.gain.value=.45;el.connect(ew);ew.connect(master);
-  // the drone: A, E and A, gently detuned
-  padG=ac.createGain();padG.gain.value=0;padF=ac.createBiquadFilter();padF.type='lowpass';padF.frequency.value=500;padF.Q.value=.7;
-  pan=ac.createStereoPanner?ac.createStereoPanner():null;
-  padG.connect(padF);if(pan){padF.connect(pan);pan.connect(master);pan.connect(echo)}else{padF.connect(master);padF.connect(echo)}
-  pad=[[110,'triangle',.5],[110,'sine',.5,4],[164.81,'triangle',.3],[220,'sine',.35,-5],[330,'sine',.12]].map(([f,t,g,d])=>{
-    const o=ac.createOscillator(),og=ac.createGain();o.type=t;o.frequency.value=f;o.detune.value=d||0;og.gain.value=g;o.connect(og);og.connect(padG);o.start();return o});
-  // the whoosh: filtered noise for swings
-  const nb=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=nb.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-  const ns=ac.createBufferSource();ns.buffer=nb;ns.loop=true;const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=.9;bp.frequency.value=600;
-  const wg=ac.createGain();wg.gain.value=0;ns.connect(bp);bp.connect(wg);wg.connect(master);ns.start();whoosh={g:wg,bp};
-}
-function bell(f,str){
-  if(!ac)return;const t=ac.currentTime,g=ac.createGain(),amp=.05+.25*str*str;
-  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(amp,t+.006);g.gain.exponentialRampToValueAtTime(.0005,t+2.4+1.4*str);
-  g.connect(master);g.connect(echo);
-  for(const [m,a] of [[1,1],[2.76,.35+.3*str],[5.4,.12+.2*str]]){const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a;o.connect(og);og.connect(g);o.start(t);o.stop(t+4.2)}
-  setTimeout(()=>g.disconnect(),4500);
-}
-
-// ---- visuals ----
-const cloud=[],rings=[];
-let ci=0,wx=.5,wy=.55,wt=Math.random()*100,swirl=0;
-function puff(x,y,c,vx,vy,big){if(cloud.length>=CAP)cloud.shift();cloud.push({x,y,vx,vy,r:(big?26:12)+Math.random()*18,life:0,max:2.6+Math.random()*2.4,c})}
-function hit(str,ax,ay){
-  hits++;let k;do{k=Math.floor(Math.random()*NOTES.length)}while(NOTES.length>1&&k===hit.last);hit.last=k;
-  bell(NOTES[k],str);
-  const c=PAL[(k+1)%PAL.length],x=W*(.2+.6*Math.random()),y=H*(.2+.6*Math.random());
-  rings.push({x,y,c,age:0,str,life:2+1.6*str});if(rings.length>12)rings.shift();
-  // a burst of mist thrown the way the phone jolted
-  const n=Math.round(6+14*str);for(let i=0;i<n;i++){const a=Math.random()*6.283,s=40+160*str*Math.random();puff(x,y,c,Math.cos(a)*s-ax*12,Math.sin(a)*s+ay*12,false)}
-}
-let last=performance.now(),started=false;
-function frame(now){
-  requestAnimationFrame(frame);
-  const dt=Math.min(.05,(now-last)/1000);last=now;
-  // energy rises quickly and settles slowly
-  energy+=(eTarget-energy)*Math.min(1,dt*(eTarget>energy?6:1.2));
-  eTarget*=Math.exp(-dt*3); // readings stop when the phone is still on some phones
-  swirl+=(spin-swirl)*Math.min(1,dt*3);
-  if(ac&&started){
-    setP(padG.gain,.015+.2*Math.pow(energy,1.3),.15);
-    setP(padF.frequency,380+2600*Math.abs(swirl)+900*energy,.12);
-    if(pan)setP(pan.pan,Math.max(-.8,Math.min(.8,swX*1.4)),.1);
-    setP(whoosh.g.gain,.11*Math.pow(swing,1.6),.06);setP(whoosh.bp.frequency,400+2200*swing,.08);
-  }
-  // the mist rises from a slowly wandering point, more when you move more
-  wt+=dt*(.08+.4*energy);wx=.5+.28*Math.sin(wt*.9)+.08*Math.sin(wt*2.3);wy=.55+.2*Math.sin(wt*.7+1.3);
-  if(started){const rate=energy*energy*110*dt*(VL?1:.6);let n=Math.floor(rate)+(Math.random()<rate%1?1:0);
-    if(energy>.02)ci=(ci+dt*.15)%PAL.length;
-    while(n--)puff(W*wx+(Math.random()-.5)*60,H*wy+(Math.random()-.5)*60,PAL[Math.floor(ci)],(Math.random()-.5)*30,-20-50*energy,true)}
-  cx.globalCompositeOperation='source-over';cx.fillStyle='#000';cx.fillRect(0,0,W,H);cx.globalCompositeOperation='lighter';
-  // swings throw the mist, spins swirl it round the centre
-  const pushX=swX*520,pushY=-swY*520,ccx=W/2,ccy=H/2;
-  for(let i=cloud.length-1;i>=0;i--){const p=cloud[i];p.life+=dt;if(p.life>p.max){cloud.splice(i,1);continue}
-    const dx=p.x-ccx,dy=p.y-ccy;
-    p.vx+=(pushX-dy*swirl*1.6)*dt;p.vy+=(pushY+dx*swirl*1.6)*dt;
-    const k=Math.exp(-dt*1.4);p.vx*=k;p.vy*=k;p.x+=p.vx*dt;p.y+=p.vy*dt;p.r+=dt*14;
-    const u=p.life/p.max,a=.11*Math.sin(Math.PI*u)*(VL?1:1.3);
-    const g=cx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r);g.addColorStop(0,`rgba(${p.c},${a})`);g.addColorStop(1,`rgba(${p.c},0)`);
-    cx.fillStyle=g;cx.fillRect(p.x-p.r,p.y-p.r,p.r*2,p.r*2)}
-  for(let i=rings.length-1;i>=0;i--){const r=rings[i];r.age+=dt;if(r.age>r.life){rings.splice(i,1);continue}
-    const u=r.age/r.life,R=20+u*Math.min(W,H)*(.35+.3*r.str);
-    cx.strokeStyle=`rgba(${r.c},${(1-u)*(1-u)*(.25+.45*r.str)})`;cx.lineWidth=1.5+2*r.str*(1-u);cx.beginPath();cx.arc(r.x,r.y,R,0,6.283);cx.stroke()}
-  if(DEBUG)dbg.textContent=`motion readings ${events}\nenergy ${energy.toFixed(2)}\nhits ${hits}\nswing ${swing.toFixed(2)}\nspin ${swirl.toFixed(2)}\nmist ${cloud.length}/${CAP}`;
-}
-requestAnimationFrame(frame);
-
-// ---- start: one tap switches on the sound, asks for motion where the phone needs it, keeps the screen awake ----
-let wake=null;
-function keepAwake(){if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(w=>{wake=w;w.addEventListener('release',()=>wake=null)}).catch(()=>{})}
-document.addEventListener('visibilitychange',()=>{if(document.hidden){ac&&ac.suspend()}else if(started){ac&&ac.resume();keepAwake()}});
-function say(t,ms){msg.textContent=t;msg.style.opacity=1;clearTimeout(say.t);if(ms)say.t=setTimeout(()=>msg.style.opacity=0,ms)}
-function start(){
+st.addEventListener('click',()=>{
   if(started)return;started=true;
-  initAudio();ac.resume&&ac.resume();keepAwake();
-  // full screen when opened on its own (the start screen already did this)
-  if(window.top===window){const d=document.documentElement,f=d.requestFullscreen||d.webkitRequestFullscreen;
-    if(f)try{const p=f.call(d);p&&p.then&&p.then(()=>{try{screen.orientation.lock('portrait').catch(()=>{})}catch(_){}}).catch(()=>{})}catch(_){}}
-  startEl.classList.add('gone');
-  const go=()=>{addEventListener('devicemotion',onMotion);
-    setTimeout(()=>{if(!events)say('This phone isn\u2019t sending motion readings, so Mist dance can\u2019t hear you move.')},2500)};
+  initAudio();unlockAudio();startTilt();goFull();
+  st.style.opacity=0;st.style.pointerEvents='none';setTimeout(()=>st.remove(),900);
+  const go=()=>{addEventListener('devicemotion',onMotion);setTimeout(()=>{if(!motionEvents)dmsg.textContent='This phone isn\u2019t sending movement readings, so only tilt will work.'},2500)};
   const D=window.DeviceMotionEvent;
-  if(!D){say('This browser has no motion sensor access.');return}
-  if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{if(p==='granted')go();else say('Motion wasn\u2019t allowed, so Mist dance can\u2019t hear you move.')}).catch(()=>say('Motion wasn\u2019t allowed.'));
+  if(!D){dmsg.textContent='This browser has no movement sensor access.';return}
+  if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{if(p==='granted')go();else dmsg.textContent='Movement wasn\u2019t allowed.'}).catch(()=>dmsg.textContent='Movement wasn\u2019t allowed.');
   else go();
+});
+// --- bells from quick movements ---
+// The note comes from the phone's highest point: 8 places (4 corners, 4 sides). Each side rings the brass
+// note of that side (top E, right C#, bottom A, left B); each corner rings a higher note of its own that makes
+// a chord with the two brass notes there: top right A4 (A major), bottom right F#4 (F# minor),
+// bottom left E5 (A, B and E: open and airy), top left C#5 (C# minor 7). Every bell, brass and thumb note is in
+// A major pentatonic (A B C# E F#), which has no semitones, so any of them can sound together without clashing. A side is chosen when its two corners are at similar heights:
+// the phone is treated as square and each place gets an equal 45° slice of tilt direction, so when tilted
+// every which way all 8 come up equally often. (When two corners differ in height by less than 0.77 of the
+// tilt, the side between them plays.)
+const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
+const PLACE_F=[[277.18],[369.99],[220],[659.25],[246.94],[554.37],[329.63],[440]];
+const PLACE_CI=[2,6,0,7,3,8,5,4];
+let oB=null,oG=null,place=6;
+addEventListener('deviceorientation',e=>{if(e.beta!=null){oB=e.beta;oG=e.gamma}});
+function highest(){
+  if(oB===null)return place;
+  // the 'up' direction in the plane of the screen, from the phone's angles; this works face up and face down
+  // (x to the right, y down the screen), less the same reading for how the phone was held when calibrated
+  const r=Math.PI/180,upv=(b,g)=>[-Math.sin(g*r)*Math.cos(b*r),-Math.sin(b*r)];
+  const u=upv(oB,oG),c=upv(nB??0,nG??0),fd=Math.abs(oB)>90?-1:1; // face down, the calibration offset flips over
+  const ux=u[0]-fd*c[0],uy=u[1]-fd*c[1];
+  if(Math.hypot(ux,uy)<.052)return place; // within about 3° of flat: no clear highest point, keep the last one
+  place=((Math.round(Math.atan2(uy,ux)/(Math.PI/4))%8)+8)%8;return place;
 }
-startEl.addEventListener('click',start);
-addEventListener('contextmenu',e=>e.preventDefault());
-window.__dance={get energy(){return energy},get hits(){return hits},get swing(){return swing},get spin(){return swirl},get mist(){return cloud.length},get events(){return events}};
+let burst=null;
+const live=new Set();
+function bellTick(){
+  if(!ac)return;
+  const now=ac.currentTime;
+  if(!burst){
+    if(mag>B_ON&&thumb===null&&!others.size){
+      const k=highest(),fs=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
+      // low notes voiced like Mist's lowest bell, with strong overtones so small phone speakers carry them
+      const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
+        const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
+        // the strike is bright, then the overtones die away quickly and leave a rounder tone
+        const a0=a/fs.length**.5;og.gain.setValueAtTime(a0,now);if(m>1)og.gain.setTargetAtTime(a0*.08,now+.03,.3/Math.sqrt(m));
+        if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
+      const ci=PLACE_CI[k];
+      const rp={x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2,life:2.2};ripples.push(rp);while(ripples.length>VL.maxRip*2)ripples.shift();
+      burst={g,os,peak:mag,t0:now,rp,amp:0};live.add(burst);
+      // too many ringing at once: hush the oldest
+      if(live.size>MAX_BELLS){const o=[...live][0];o.g.gain.setTargetAtTime(0,now,.05);o.os.forEach(x=>{try{x.stop(now+.4)}catch(_){}});live.delete(o)}
+    }
+    return;
+  }
+  // the strike grows with the movement's peak over its first moment; after that the bell rings out,
+  // fading gradually while you keep moving
+  const early=now-burst.t0<.15;
+  if(early&&mag>burst.peak)burst.peak=mag;
+  const str=Math.min(1,(burst.peak-B_ON)/(B_FULL-B_ON)),amp=.04+.22*Math.pow(str,1.2);
+  if(early){if(amp>burst.amp){burst.amp=amp;burst.g.gain.setTargetAtTime(amp,now,.008)}}
+  else if(!burst.ringing){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
+  burst.rp.str=.2+.8*str;burst.rp.life=Math.max(burst.rp.life,1.9+1.6*str);
+  if(mag<B_OFF){
+    // the movement has stopped: the bell keeps ringing out, fading a little faster (gone in about 4 s)
+    const b=burst,tc=.9;
+    b.g.gain.cancelScheduledValues(now);b.g.gain.setValueAtTime(b.g.gain.value,now);b.g.gain.setTargetAtTime(0,now,tc);
+    b.os.forEach(o=>{try{o.stop(now+tc*6)}catch(_){}});
+    setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},tc*6000+200);
+    burst=null;
+  }
+}
+// --- jabs while the thumb is down: throw a note from the virtual finger, the way it jabbed ---
+let jab=null,jabN=0;
+function jabTick(){
+  if(!jab){if(mag>J_ON)jab={peak:mag,dx:ax,dy:-ay,fired:false};return}
+  if(!jab.fired){if(mag>=jab.peak){jab.peak=mag;jab.dx=ax;jab.dy=-ay}else{jab.fired=true;throwNote(jab)}}
+  if(mag<B_OFF)jab=null;
+}
+function throwNote(j){
+  if(!ac)return;
+  const id='jab'+(++jabN),str=Math.min(1,(j.peak-J_ON)/(B_FULL+6-J_ON)),D=Math.hypot(W,H);
+  down(fake(px,py,'pointerdown',id));const t=touches.get(id);if(!t)return;
+  // the thumb's own note is thrown; the thumb takes the next free note (higher for every note still gliding)
+  const th=touches.get(VID);
+  if(th&&th.voice){t.voice=th.voice;t.ci=th.ci;th.voice=takeVoice();th.ci=colourOf(th.voice)}
+  else t.voice=takeVoice(); // the thumb has no note yet: throw a new one
+  if(!t.voice){touches.delete(id);return}
+  t.want=false;t.far=TAP_PX+1;t.start-=1000;t.ext=.35+.6*str;if(t.ci===undefined)t.ci=colourOf(t.voice);
+  t.fixedGain=th&&th.lastGain!=null?th.lastGain:.08; // as loud as the thumb's note just now
+  const n=Math.hypot(j.dx,j.dy)||1,sp=D*(.6+1.6*str);t.vx=j.dx/n*sp;t.vy=j.dy/n*sp;
+  up(fake(px,py,'pointerup',id));
+}
+// --- the shush while facing down: Mist's airy breath sound (filtered noise), louder ---
+let drone=null;
+function makeDrone(){
+  const n=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  const ns=ac.createBufferSource();ns.buffer=n;ns.loop=true;
+  const lp=ac.createBiquadFilter();lp.type='bandpass';lp.frequency.value=380;lp.Q.value=1.1;
+  const g=ac.createGain();g.gain.value=0;ns.connect(lp);lp.connect(g);g.connect(master);ns.start();
+  return {ac,g,lp,ns};
+}
+// --- the thumb: a virtual finger steered by the phone's movement ---
+const VID='dance-finger';let thumb=null,vx=0,vy=0,px=0,py=0,thumbT=0,tx=0,ty=0;
+const fake=(x,y,type,id=VID)=>({pointerId:id,clientX:x,clientY:y,type,pointerType:'virtual',pressure:0,preventDefault(){}});
+// --- changing the thumb's note with a swipe: away from the thumb goes up, towards it goes down ---
+const slotOf=v=>v.root?0:v.s,maxSlot=()=>Math.min(MAX_EXTRA,LV.extra);
+function takeSlot(n){ // the note in slot n (0 = the low drone note, then Mist's finger notes upwards), if free
+  if(n===0)return root.busy?null:takeVoice();
+  if(used.has(n))return null;
+  const rb=root.busy;root.busy=true;const tmp=[];for(let s=1;s<n;s++)if(!used.has(s)){used.add(s);tmp.push(s)}
+  const v=takeVoice();tmp.forEach(s=>used.delete(s));root.busy=rb;return v;
+}
+function stepNote(tid,dir){
+  const th=touches.get(tid);if(!th||!th.voice)return;
+  for(let n=slotOf(th.voice)+dir;n>=0&&n<=maxSlot();n+=dir){ // skip notes that thrown notes are still playing
+    const nv=takeSlot(n);if(nv){dropVoice(th.voice,true);th.voice=nv;th.ci=colourOf(nv);return}
+  }
+}
+// --- other fingers while the thumb is down: a swipe changes the thumb's note; a finger held fairly still
+// plays its own note, as extra fingers do in Mist ---
+const SWIPE_PX=30,HOLD_MS=250;
+const others=new Map();
+cv.addEventListener('pointerdown',e=>{
+  e.preventDefault();if(!started)return;
+  // any finger already down: this one is a swipe or another resting note; with none down it's the thumb
+  if(thumb!==null||[...others.values()].some(o=>o.held)){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
+  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;
+  if(![...others.values()].some(o=>o.held))vx=vy=0; // fingers still drawing keep their movement
+  // a bell that was ringing stops growing; new ones wait until the thumb lifts
+  if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
+  down(fake(px,py,'pointerdown'));
+  const vt=touches.get(VID);if(vt)vt.dance=true; // its loudness comes from movement speed only
+});
+cv.addEventListener('pointermove',e=>{
+  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;return}
+  const o=others.get(e.pointerId);if(!o)return;o.x=e.clientX;o.y=e.clientY;
+  if(!o.held&&Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
+});
+function holdCheck(now){ // a finger that stays fairly still for a moment becomes a held note
+  for(const [id,o] of others)if(!o.held&&!o.swipe&&now-o.t0>HOLD_MS){
+    o.held=true;o.px=o.x;o.py=o.y;down(fake(o.x,o.y,'pointerdown','f'+id));const t=touches.get('f'+id);if(t){t.dance=true;t.start-=TAP_MS}
+  }
+}
+const lift=e=>{
+  const o=others.get(e.pointerId);
+  if(o){others.delete(e.pointerId);
+    if(o.held){up(fake(o.px,o.py,'pointercancel','f'+e.pointerId));return}
+    const mx=o.x-o.sx,my=o.y-o.sy;
+    if(Math.hypot(mx,my)>SWIPE_PX){
+      // the swipe changes the note of the finger it started nearest (the thumb or a resting finger):
+      // away from that finger (heading the same way as finger-to-swipe) = up; towards it = down
+      const cands=[];if(thumb!==null)cands.push([VID,tx,ty]);
+      for(const [id,q] of others)if(q.held)cands.push(['f'+id,q.x,q.y]);
+      if(cands.length){
+        const [tid,fx,fy]=cands.reduce((a,c)=>Math.hypot(c[1]-o.sx,c[2]-o.sy)<Math.hypot(a[1]-o.sx,a[2]-o.sy)?c:a);
+        stepNote(tid,mx*(o.sx-fx)+my*(o.sy-fy)>0?1:-1);
+      }
+    }
+    return}
+  if(e.pointerId!==thumb)return;thumb=null;
+  // a quick touch is not a tap bell here, just a short line
+  up(fake(px,py,performance.now()-thumbT<TAP_MS?'pointercancel':'pointerup'));
+};
+cv.addEventListener('pointerup',lift);cv.addEventListener('pointercancel',lift);
+let lastF=performance.now();
+function tick(now){
+  requestAnimationFrame(tick);
+  const dt=Math.min(.05,(now-lastF)/1000);lastF=now;
+  spd+=(Math.min(1,.6*mag/6+.4*rot/360)-spd)*Math.min(1,dt*(mag/6>spd?5:1.5));
+  holdCheck(now);
+  const drawing=thumb!==null||[...others.values()].some(o=>o.held);
+  if(drawing){
+    // portrait: the phone's x is the screen's x; the phone's y points up the screen
+    const dz=v=>Math.abs(v)<DEAD?0:v-Math.sign(v)*DEAD;
+    vx+=dz(ax)*dt;vy-=dz(ay)*dt;const k=Math.exp(-DRAG*dt);vx*=k;vy*=k;
+    const dx=vx*PX_PER_MS*dt,dy=vy*PX_PER_MS*dt;
+    if(thumb!==null){px+=dx;py+=dy;
+      if(px<0){px=-px;vx=-vx}if(px>W){px=2*W-px;vx=-vx}if(py<0){py=-py;vy=-vy}if(py>H){py=2*H-py;vy=-vy}
+      move(fake(px,py,'pointermove'))}
+    // held extra fingers draw with the same movement, each from where it rests (kept on the screen),
+    // and carry on drawing after the thumb lifts
+    // held extra fingers draw with the same movement, each from where it rests (kept on the screen)
+    for(const [id,o] of others)if(o.held){
+      o.px=Math.min(W,Math.max(0,o.px+dx));o.py=Math.min(H,Math.max(0,o.py+dy));
+      move(fake(o.px,o.py,'pointermove','f'+id));
+    }
+  }
+  if(ac&&started){
+    if(!drone||drone.ac!==ac)drone=makeDrone();
+    const ct=ac.currentTime;
+    drone.g.gain.setTargetAtTime(faceDn*.17*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still
+    // the thumb's note follows how fast the phone moves: faint when still, full when moving fast
+    noteGain=.08+1.0*Math.pow(spd,1.2); // faint when still, well above the brass when moving
+    drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush
+  }
+  if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;
+}
+requestAnimationFrame(tick);
+window.__dance={get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+}
+
 }
 </script>
 </body>

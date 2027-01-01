@@ -982,13 +982,14 @@ st.addEventListener('click',()=>{
 // --- bells from quick movements ---
 // The note comes from the phone's highest point: 8 places (4 corners, 4 sides). Each side rings the brass
 // note of that side (top E, right C#, bottom A, left B); each corner rings a higher note of its own that makes
-// a chord with the two brass notes there: top right A (A major), bottom right F# (F# minor),
-// bottom left D (B minor 7), top left G# (E major). A side is chosen when its two corners are at similar heights:
+// a chord with the two brass notes there: top right A4 (A major), bottom right F#4 (F# minor),
+// bottom left E5 (A, B and E: open and airy), top left C#5 (C# minor 7). Every bell, brass and thumb note is in
+// A major pentatonic (A B C# E F#), which has no semitones, so any of them can sound together without clashing. A side is chosen when its two corners are at similar heights:
 // the phone is treated as square and each place gets an equal 45° slice of tilt direction, so when tilted
 // every which way all 8 come up equally often. (When two corners differ in height by less than 0.77 of the
 // tilt, the side between them plays.)
 const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
-const PLACE_F=[[277.18],[369.99],[220],[293.66],[246.94],[415.3],[329.63],[440]];
+const PLACE_F=[[277.18],[369.99],[220],[659.25],[246.94],[554.37],[329.63],[440]];
 const PLACE_CI=[2,6,0,7,3,8,5,4];
 let oB=null,oG=null,place=6;
 addEventListener('deviceorientation',e=>{if(e.beta!=null){oB=e.beta;oG=e.gamma}});

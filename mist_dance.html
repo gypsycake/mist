@@ -971,7 +971,7 @@ function onMotion(e){
   wasMoving=mag>STILL;
   const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
   // no bells while any finger is on the screen (the thumb, or fingers still resting after it lifts)
-  if(thumb===null&&!others.size)bellTick();
+  if(thumb===null&&!others.size){if(!circleTick())bellTick()}
 }
 st.addEventListener('click',()=>{
   if(started)return;started=true;
@@ -1038,6 +1038,68 @@ function highest(){
 }
 let burst=null,lastEnd=-1,lastMag=0;
 const live=new Set();
+// --- circling: moving the phone round in a circle rings round a set of bells, one each eighth of a turn, at the
+// speed of the circling; reversing the circle reverses the order. In the plane of the screen it rings round the
+// 8 place bells (in their places round the phone); circling in either of the two upright planes (side to side
+// with the screen facing you like a wheel, or towards and away from you) rings round its own run of 8
+// consecutive notes, rising one way round and falling the other. The acceleration of a circling phone points
+// to the circle's centre and turns with it, which is what's followed.
+const CIRCLE_SETS={
+  xz:[[329.63],[369.99],[440],[493.88],[554.37],[659.25],[739.99],[880]],   // E4 F#4 A4 B4 C#5 E5 F#5 A5
+  yz:[[220],[246.94],[277.18],[329.63],[369.99],[440],[493.88],[554.37]]   // A3 B3 C#4 E4 F#4 A4 B4 C#5
+};
+const CIRCLE_CI={xz:[1,2,3,4,5,6,7,8],yz:[8,7,6,5,4,3,2,1]};
+const C_MAG=3,C_W=3,C_ROUND=.3; // m/s² in the plane; rad/s of turning (about half a turn a second); roundness
+const planes={xy:{},xz:{},yz:{}};for(const k in planes)Object.assign(planes[k],{a:null,w:0,cuu:0,cvv:0,cuv:0,e:0,sec:null});
+let circT=0,circling=null;
+function circleTick(){
+  const t=performance.now(),dt=Math.min(.1,(t-(circT||t))/1000);circT=t;
+  // each plane's pair of readings (screen plane in screen terms: the phone's y points up the screen)
+  const vals={xy:[ax,-ay],xz:[ax,az],yz:[ay,az]};
+  let best=null,bestScore=0;
+  for(const k in planes){
+    const P=planes[k],[u,v]=vals[k],m=Math.hypot(u,v),q=.08;
+    P.cuu+=q*(u*u-P.cuu);P.cvv+=q*(v*v-P.cvv);P.cuv+=q*(u*v-P.cuv);P.e+=q*(m-P.e);
+    if(m>C_MAG){const a=Math.atan2(v,u);
+      if(P.a!==null&&dt>0){let d=a-P.a;d-=2*Math.PI*Math.round(d/(2*Math.PI));P.w+=(d/dt-P.w)*Math.min(1,dt*6)}
+      P.a=a;
+    }else{P.w*=Math.exp(-dt*4);if(m<1)P.a=null}
+    // roundness: how even the spread is in all directions (1 = a circle, 0 = a straight line)
+    const tr=P.cuu+P.cvv,det=P.cuu*P.cvv-P.cuv*P.cuv,disc=Math.sqrt(Math.max(0,tr*tr/4-det));
+    const round=tr>0?(tr/2-disc)/(tr/2+disc):0;
+    const score=Math.abs(P.w)>C_W&&round>C_ROUND&&P.e>C_MAG?P.e*Math.abs(P.w)*round:0;
+    if(score>bestScore){bestScore=score;best=k}
+  }
+  if(!best){if(circling){planes[circling].sec=null;circling=null}return false}
+  if(circling!==best){if(circling)planes[circling].sec=null;circling=best}
+  // a push-bell still ringing from before the circling was recognised just rings out
+  if(burst){const b=burst,n=ac.currentTime;burst=null;lastEnd=n;b.g.gain.cancelScheduledValues(n);b.g.gain.setValueAtTime(b.g.gain.value,n);b.g.gain.setTargetAtTime(0,n,.9);
+    b.os.forEach(o=>{try{o.stop(n+5.4)}catch(_){}});setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},5600)}
+  const P=planes[best];if(P.a===null)return true;
+  // the eighth of a turn the circle is in; a bell each time it moves on (with a little overlap, so noise
+  // at a boundary doesn't ring twice)
+  const f=P.a/(Math.PI/4),s=((Math.round(f)%8)+8)%8;
+  if(P.sec===null){P.sec=s;return true}
+  if(s!==P.sec&&Math.abs(f-Math.round(f))<.4){
+    P.sec=s;const str=Math.min(1,(Math.hypot(...vals[best])-C_MAG)/12);
+    if(best==='xy')ringBell(PLACE_F[s],PLACE_CI[s],str);
+    else ringBell(CIRCLE_SETS[best][s],CIRCLE_CI[best][s],str); // going round one way the notes rise, the other way they fall
+  }
+  return true;
+}
+// a single bell that rings and fades on its own (used while circling), voiced like the others
+function ringBell(fs,ci,str){
+  if(!ac||!master)return;
+  const now=ac.currentTime,g=ac.createGain(),amp=.04+.2*Math.pow(Math.max(0,str),1.2);
+  g.gain.setValueAtTime(0,now);g.gain.linearRampToValueAtTime(amp,now+.006);g.gain.setTargetAtTime(0,now+.02,.9);g.connect(master);
+  const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
+    const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;
+    const a0=a/fs.length**.5;og.gain.setValueAtTime(a0,now);if(m>1)og.gain.setTargetAtTime(a0*.08,now+.03,.3/Math.sqrt(m));
+    if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);o.stop(now+6);os.push(o)}
+  const b={g,os};live.add(b);setTimeout(()=>{live.delete(b);try{g.disconnect()}catch(_){}},6200);
+  if(live.size>MAX_BELLS){const o=[...live][0];o.g.gain.cancelScheduledValues(now);o.g.gain.setTargetAtTime(0,now,.05);o.os.forEach(x=>{try{x.stop(now+.4)}catch(_){}});live.delete(o)}
+  ripples.push({x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2+.8*str,life:1.9+1.6*str});while(ripples.length>VL.maxRip*2)ripples.shift();
+}
 function bellTick(){
   if(!ac)return;
   const now=ac.currentTime;
@@ -1189,7 +1251,7 @@ function tick(now){
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;
 }
 requestAnimationFrame(tick);
-window.__dance={get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+window.__dance={get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
 }
 
 }

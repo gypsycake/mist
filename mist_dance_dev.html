@@ -935,6 +935,8 @@ checkStart();setTimeout(benchmark,300);
 //  - the thumb's note gets louder the faster the phone moves
 //  - while the thumb is down, a jab throws the thumb's note (as loud as it was, fading as it glides) instead of
 //    ringing a bell, and the thumb carries straight on with the next note up
+//  - with the thumb down, a swipe of another finger away from the thumb moves its note up, towards it down;
+//    other fingers held fairly still play their own notes, as extra fingers do in Mist
 //  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
 //    its note, just as dragging a finger does in Mist
 {
@@ -947,7 +949,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up.</small>';
+st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up. Swipe another finger away from your thumb for a higher note, or towards it for a lower one. Rest more fingers still to add their notes.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');
@@ -1065,17 +1067,56 @@ function makeDrone(){
   return {ac,g,lp,ns};
 }
 // --- the thumb: a virtual finger steered by the phone's movement ---
-const VID='dance-finger';let thumb=null,vx=0,vy=0,px=0,py=0,thumbT=0;
+const VID='dance-finger';let thumb=null,vx=0,vy=0,px=0,py=0,thumbT=0,tx=0,ty=0;
 const fake=(x,y,type,id=VID)=>({pointerId:id,clientX:x,clientY:y,type,pointerType:'virtual',pressure:0,preventDefault(){}});
+// --- changing the thumb's note with a swipe: away from the thumb goes up, towards it goes down ---
+const slotOf=v=>v.root?0:v.s,maxSlot=()=>Math.min(MAX_EXTRA,LV.extra);
+function takeSlot(n){ // the note in slot n (0 = the low drone note, then Mist's finger notes upwards), if free
+  if(n===0)return root.busy?null:takeVoice();
+  if(used.has(n))return null;
+  const rb=root.busy;root.busy=true;const tmp=[];for(let s=1;s<n;s++)if(!used.has(s)){used.add(s);tmp.push(s)}
+  const v=takeVoice();tmp.forEach(s=>used.delete(s));root.busy=rb;return v;
+}
+function stepThumb(dir){
+  const th=touches.get(VID);if(!th||!th.voice)return;
+  for(let n=slotOf(th.voice)+dir;n>=0&&n<=maxSlot();n+=dir){ // skip notes that thrown notes are still playing
+    const nv=takeSlot(n);if(nv){dropVoice(th.voice,true);th.voice=nv;th.ci=colourOf(nv);return}
+  }
+}
+// --- other fingers while the thumb is down: a swipe changes the thumb's note; a finger held fairly still
+// plays its own note, as extra fingers do in Mist ---
+const SWIPE_PX=30,HOLD_MS=250;
+const others=new Map();
 cv.addEventListener('pointerdown',e=>{
-  e.preventDefault();if(!started||thumb!==null)return;
-  thumb=e.pointerId;thumbT=performance.now();px=e.clientX;py=e.clientY;vx=vy=0;
+  e.preventDefault();if(!started)return;
+  if(thumb!==null){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
+  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;vx=vy=0;
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
   if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
   down(fake(px,py,'pointerdown'));
   const vt=touches.get(VID);if(vt)vt.dance=true; // its loudness comes from movement speed only
 });
+cv.addEventListener('pointermove',e=>{
+  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;return}
+  const o=others.get(e.pointerId);if(!o)return;o.x=e.clientX;o.y=e.clientY;
+  if(o.held)move(fake(o.x,o.y,'pointermove','f'+e.pointerId));
+  else if(Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
+});
+function holdCheck(now){ // a finger that stays fairly still for a moment becomes a held note
+  for(const [id,o] of others)if(!o.held&&!o.swipe&&now-o.t0>HOLD_MS){
+    o.held=true;down(fake(o.x,o.y,'pointerdown','f'+id));const t=touches.get('f'+id);if(t){t.dance=true;t.start-=TAP_MS}
+  }
+}
 const lift=e=>{
+  const o=others.get(e.pointerId);
+  if(o){others.delete(e.pointerId);
+    if(o.held){up(fake(o.x,o.y,'pointercancel','f'+e.pointerId));return}
+    const mx=o.x-o.sx,my=o.y-o.sy;
+    if(Math.hypot(mx,my)>SWIPE_PX&&thumb!==null){
+      // away from the thumb (the swipe heads the same way as thumb-to-finger) = up; towards it = down
+      stepThumb(mx*(o.sx-tx)+my*(o.sy-ty)>0?1:-1);
+    }
+    return}
   if(e.pointerId!==thumb)return;thumb=null;
   // a quick touch is not a tap bell here, just a short line
   up(fake(px,py,performance.now()-thumbT<TAP_MS?'pointercancel':'pointerup'));
@@ -1086,6 +1127,7 @@ function tick(now){
   requestAnimationFrame(tick);
   const dt=Math.min(.05,(now-lastF)/1000);lastF=now;
   spd+=(Math.min(1,.6*mag/6+.4*rot/360)-spd)*Math.min(1,dt*(mag/6>spd?5:1.5));
+  holdCheck(now);
   if(thumb!==null){
     // portrait: the phone's x is the screen's x; the phone's y points up the screen
     const dz=v=>Math.abs(v)<DEAD?0:v-Math.sign(v)*DEAD;

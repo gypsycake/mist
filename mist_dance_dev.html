@@ -936,7 +936,8 @@ checkStart();setTimeout(benchmark,300);
 //  - while the thumb is down, a jab throws the thumb's note (as loud as it was, fading as it glides) instead of
 //    ringing a bell, and the thumb carries straight on with the next note up
 //  - with the thumb down, a swipe of another finger away from the thumb moves its note up, towards it down;
-//    other fingers held fairly still play their own notes, as extra fingers do in Mist
+//    other fingers held fairly still play their own notes, as extra fingers do in Mist, and draw with the
+//    phone's movement exactly as the thumb does (starting from where each finger rests)
 //  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
 //    its note, just as dragging a finger does in Mist
 {
@@ -1100,18 +1101,17 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
   if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;return}
   const o=others.get(e.pointerId);if(!o)return;o.x=e.clientX;o.y=e.clientY;
-  if(o.held)move(fake(o.x,o.y,'pointermove','f'+e.pointerId));
-  else if(Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
+  if(!o.held&&Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
 });
 function holdCheck(now){ // a finger that stays fairly still for a moment becomes a held note
   for(const [id,o] of others)if(!o.held&&!o.swipe&&now-o.t0>HOLD_MS){
-    o.held=true;down(fake(o.x,o.y,'pointerdown','f'+id));const t=touches.get('f'+id);if(t){t.dance=true;t.start-=TAP_MS}
+    o.held=true;o.px=o.x;o.py=o.y;down(fake(o.x,o.y,'pointerdown','f'+id));const t=touches.get('f'+id);if(t){t.dance=true;t.start-=TAP_MS}
   }
 }
 const lift=e=>{
   const o=others.get(e.pointerId);
   if(o){others.delete(e.pointerId);
-    if(o.held){up(fake(o.x,o.y,'pointercancel','f'+e.pointerId));return}
+    if(o.held){up(fake(o.px,o.py,'pointercancel','f'+e.pointerId));return}
     const mx=o.x-o.sx,my=o.y-o.sy;
     if(Math.hypot(mx,my)>SWIPE_PX&&thumb!==null){
       // away from the thumb (the swipe heads the same way as thumb-to-finger) = up; towards it = down
@@ -1133,9 +1133,14 @@ function tick(now){
     // portrait: the phone's x is the screen's x; the phone's y points up the screen
     const dz=v=>Math.abs(v)<DEAD?0:v-Math.sign(v)*DEAD;
     vx+=dz(ax)*dt;vy-=dz(ay)*dt;const k=Math.exp(-DRAG*dt);vx*=k;vy*=k;
-    px+=vx*PX_PER_MS*dt;py+=vy*PX_PER_MS*dt;
+    const dx=vx*PX_PER_MS*dt,dy=vy*PX_PER_MS*dt;px+=dx;py+=dy;
     if(px<0){px=-px;vx=-vx}if(px>W){px=2*W-px;vx=-vx}if(py<0){py=-py;vy=-vy}if(py>H){py=2*H-py;vy=-vy}
     move(fake(px,py,'pointermove'));
+    // held extra fingers draw with the same movement, each from where it rests (kept on the screen)
+    for(const [id,o] of others)if(o.held){
+      o.px=Math.min(W,Math.max(0,o.px+dx));o.py=Math.min(H,Math.max(0,o.py+dy));
+      move(fake(o.px,o.py,'pointermove','f'+id));
+    }
   }
   if(ac&&started){
     if(!drone||drone.ac!==ac)drone=makeDrone();

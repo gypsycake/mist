@@ -1263,16 +1263,25 @@ requestAnimationFrame(tick);
 // the same shape (root, 2nd, 3rd, 5th, 6th) for the brass, bells and drone, and the runs of consecutive notes
 // (the fingers' notes and the circling bells) step through every note of the scale.
 const NOTE_NAMES_K=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+// [name, scale, the root notes the slider clicks onto, the root it starts on, how roots are named]
+//  - Western scales: the 12 piano notes, starting on A (Mist's usual sound)
+//  - Hirajoshi: a koto tuning that can be moved to any pitch; D is a common starting note in Western use
+//  - Ambassel: tuned by ear to the singer's range, not to fixed notes, so the slider doesn't click; it starts
+//    on C, the note it is usually written from
+//  - Bhairav: Sa (the tonic) is chosen to suit the voice, usually on a harmonium key; C# (kali 1) is the most
+//    common choice, and keys are named as on a harmonium (safed = white, kali = black)
+//  - Hijaz: usually on D; G, C and A are the other common starting notes
 const SCALES=[
-  ['Major pentatonic',[0,2,4,7,9]],
-  ['Major',[0,2,4,5,7,9,11]],
-  ['Minor',[0,2,3,5,7,8,10]],
-  ['Minor pentatonic',[0,3,5,7,10]],
-  ['Hirajoshi (Japan)',[0,2,3,7,8]],
-  ['Ambassel (Ethiopia)',[0,1,5,7,8]],
-  ['Bhairav (India)',[0,1,4,5,7,8,11]],
-  ['Hijaz (Middle East)',[0,1,4,5,7,8,10]]
+  ['Major pentatonic',[0,2,4,7,9],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Major',[0,2,4,5,7,9,11],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Minor',[0,2,3,5,7,8,10],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Minor pentatonic',[0,3,5,7,10],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Hirajoshi (Japan)',[0,2,3,7,8],[0,1,2,3,4,5,6,7,8,9,10,11],2],
+  ['Ambassel (Ethiopia)',[0,1,5,7,8],[],0],
+  ['Bhairav (India)',[0,1,4,5,7,8,11],[0,1,2,3,4,5,6,7,8,9,10,11],1,'harmonium'],
+  ['Hijaz (Middle East)',[0,1,4,5,7,8,10],[2,7,0,9],2]
 ];
+const HARMONIUM=['safed 1','kali 1','safed 2','kali 2','safed 3','safed 4','kali 3','safed 5','kali 4','safed 6','kali 5','safed 7'];
 const PENT=[0,2,4,7,9];
 let keyRoot=9,keyScale=0;
 function applyKey(r,si){
@@ -1323,15 +1332,18 @@ function showKeys(){
   document.body.appendChild(k);
   // the slider sets the root anywhere between the notes, and clicks onto a note when close to one
   const sl=k.querySelector('input[type=range]'),tune=k.querySelector('.tune');
-  const nameOf=v=>{const n=((Math.round(v)%12)+12)%12,c=Math.round((v-Math.round(v))*100);return NOTE_NAMES_K[n]+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')};
-  sl.addEventListener('input',()=>{let v=+sl.value;if(Math.abs(v-Math.round(v))<.1)v=Math.round(v);r=v;show()});
+  const nameOf=v=>{const n=((Math.round(v)%12)+12)%12,c=Math.round((v-Math.round(v))*100);
+    return NOTE_NAMES_K[n]+(SCALES[si][4]==='harmonium'&&!c?` (${HARMONIUM[n]})`:'')+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')};
+  // clicks onto the chosen scale's usual root notes (none for Ambassel), within a tenth of a semitone
+  sl.addEventListener('input',()=>{let v=+sl.value;for(const s of SCALES[si][2])for(const t of [s,s-12,s+12])if(Math.abs(v-t)<.1)v=t;r=v;show()});
   const show=()=>{k.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r));
     sl.value=r;tune.textContent=Number.isInteger(r)?'':'Between notes: '+nameOf(r);
     k.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',+b.dataset.s===si));
-    k.querySelector('.sel').textContent=nameOf(r)+' '+SCALES[si][0].toLowerCase()};
+    const nm=SCALES[si][0];k.querySelector('.sel').textContent=nameOf(r)+' '+(si<4?nm.toLowerCase():nm)};
   k.addEventListener('click',e=>{
     const b=e.target.closest('button');
-    if(b){if(b.dataset.r!==undefined)r=+b.dataset.r;if(b.dataset.s!==undefined)si=+b.dataset.s;show();return}
+    if(b){if(b.dataset.r!==undefined)r=+b.dataset.r;if(b.dataset.s!==undefined){si=+b.dataset.s;r=SCALES[si][3]} // each scale starts on its usual root
+      show();return}
     if(e.target.closest('.mid')){applyKey(r,si);k.style.opacity=0;k.style.pointerEvents='none';setTimeout(()=>k.remove(),700);choosing=false}
   });
   show();

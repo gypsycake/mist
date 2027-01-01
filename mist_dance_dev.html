@@ -403,7 +403,7 @@ function onTilt(e){
   if(e.beta==null||e.gamma==null)return;tiltEvents++;
   if(nB===null){nB=e.beta;nG=e.gamma}
   faceDn=Math.min(1,Math.max(0,(Math.abs(e.beta)-135)/30)); // 0 facing up or sideways, 1 facing down
-  if(faceDn<.05){nB+=(e.beta-nB)*.0008;nG+=(e.gamma-nG)*.0008} // the silent angle doesn't drift towards face down
+  // Mist dance (dev): the first reading after the start tap (phone held flat) is the silent angle, and it stays put
   const r=Math.PI/180,n=x=>{const v=Math.sin(x)/Math.sin(TILT_RANGE*r),a=Math.abs(v);return a<.08?0:Math.sign(v)*Math.min(1,(a-.08)/.92)};
   const gx=n((e.gamma-nG)*r),gy=n((e.beta-nB)*r);
   const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*r;
@@ -941,7 +941,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Tap to start</b><span>Then hold your phone and dance</span><small>Quick moves ring bells. Tilt rolls the mist and plays brass. Turn the screen face down for a shush. Hold your thumb on the screen to draw with your movement.</small>';
+st.innerHTML='<b>Tap to start</b><span>Hold the phone flat, with the screen pointing at the ceiling or sky, then tap</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells. Tilt rolls the mist and plays brass. Turn the screen face down for a shush. Hold your thumb on the screen to draw with your movement.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');

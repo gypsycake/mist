@@ -1021,13 +1021,15 @@ function highest(){
   if(p!==null&&p>=0)place=p;
   return place;
 }
-let burst=null;
+let burst=null,lastEnd=-1,lastMag=0;
 const live=new Set();
 function bellTick(){
   if(!ac)return;
   const now=ac.currentTime;
+  const rising=mag>lastMag;lastMag=mag;
   if(!burst){
-    if(mag>B_ON&&thumb===null&&!others.size){
+    // a new bell on each new push: rising past B_ON, a moment after the last one ended (no need to stop first)
+    if(mag>B_ON&&rising&&now-lastEnd>.06&&thumb===null&&!others.size){
       const k=highest(),fs=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
       // low notes voiced like Mist's lowest bell, with strong overtones so small phone speakers carry them
       const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
@@ -1037,7 +1039,7 @@ function bellTick(){
         if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
       const ci=PLACE_CI[k];
       const rp={x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2,life:2.2};ripples.push(rp);while(ripples.length>VL.maxRip*2)ripples.shift();
-      burst={g,os,peak:mag,t0:now,rp,amp:0};live.add(burst);
+      burst={g,os,peak:mag,top:mag,t0:now,rp,amp:0};live.add(burst);
       // too many ringing at once: hush the oldest
       if(live.size>MAX_BELLS){const o=[...live][0];o.g.gain.setTargetAtTime(0,now,.05);o.os.forEach(x=>{try{x.stop(now+.4)}catch(_){}});live.delete(o)}
     }
@@ -1051,13 +1053,15 @@ function bellTick(){
   if(early){if(amp>burst.amp){burst.amp=amp;burst.g.gain.setTargetAtTime(amp,now,.008)}}
   else if(!burst.ringing){burst.ringing=true;burst.g.gain.setTargetAtTime(0,now,2.2)}
   burst.rp.str=.2+.8*str;burst.rp.life=Math.max(burst.rp.life,1.9+1.6*str);
-  if(mag<B_OFF){
+  // this push is over once it eases off (below B_OFF, or under half its peak, as when flicking back and forth)
+  if(mag>burst.top)burst.top=mag;
+  if(mag<B_OFF||(now-burst.t0>.05&&mag<.5*burst.top)){
     // the movement has stopped: the bell keeps ringing out, fading a little faster (gone in about 4 s)
     const b=burst,tc=.9;
     b.g.gain.cancelScheduledValues(now);b.g.gain.setValueAtTime(b.g.gain.value,now);b.g.gain.setTargetAtTime(0,now,tc);
     b.os.forEach(o=>{try{o.stop(now+tc*6)}catch(_){}});
     setTimeout(()=>{live.delete(b);try{b.g.disconnect()}catch(_){}},tc*6000+200);
-    burst=null;
+    burst=null;lastEnd=now;
   }
 }
 // --- the shush while facing down: Mist's airy breath sound (filtered noise), louder ---

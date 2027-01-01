@@ -389,7 +389,7 @@ f*=2**fluteOct;f=Math.min(f,4200);
   const any=Math.max(...ws);
   if(any>.05){brassOn();brassIdle=now}
   if(brass){
-    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.05*Math.pow(w,1.3),.15,ct);setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
+    brass.forEach((v,i)=>{const w=ws[i];setP(v.g.gain,.035*Math.pow(w,1.3),.15,ct); /* Mist dance (dev): about 3 dB quieter */setP(v.lp.frequency,v.f*(1.5+5*w),.15,ct)});
     if(now-brassIdle>3000)brassOff();
   }
 }
@@ -946,7 +946,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, jab to throw its note and carry on with the next one up.</small>';
+st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, jab to throw its note and carry on with the next one up.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');
@@ -977,20 +977,24 @@ st.addEventListener('click',()=>{
   else go();
 });
 // --- bells from quick movements ---
-// The note comes from the phone's highest point: 8 places (4 corners, 4 sides), the 8 lowest notes in Mist,
-// higher notes towards the top of the phone. A side is chosen when its two corners are at similar heights:
+// The note comes from the phone's highest point: 8 places (4 corners, 4 sides). Each side rings the brass
+// note of that side (top E, right C#, bottom A, left B); a corner rings the two brass notes either side of it. A side is chosen when its two corners are at similar heights:
 // the phone is treated as square and each place gets an equal 45° slice of tilt direction, so when tilted
 // every which way all 8 come up equally often. (When two corners differ in height by less than 0.77 of the
 // tilt, the side between them plays.)
 const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
-const PLACE_F=[554.37,440,220,329.63,493.88,659.25,880,739.99];
+const PLACE_F=[[277.18],[277.18,220],[220],[220,246.94],[246.94],[246.94,329.63],[329.63],[329.63,277.18]];
+const PLACE_CI=[2,2,0,0,3,3,5,5];
 let oB=null,oG=null,place=6;
 addEventListener('deviceorientation',e=>{if(e.beta!=null){oB=e.beta;oG=e.gamma}});
 function highest(){
   if(oB===null)return place;
-  // downhill across the screen is (+gamma, +beta) from flat (as the mist rolls), so uphill is the reverse
-  const ux=-(oG-(nG??0)),uy=-(oB-(nB??0));
-  if(Math.hypot(ux,uy)<3)return place; // nearly flat: no clear highest point, keep the last one
+  // the 'up' direction in the plane of the screen, from the phone's angles; this works face up and face down
+  // (x to the right, y down the screen), less the same reading for how the phone was held when calibrated
+  const r=Math.PI/180,upv=(b,g)=>[-Math.sin(g*r)*Math.cos(b*r),-Math.sin(b*r)];
+  const u=upv(oB,oG),c=upv(nB??0,nG??0),fd=Math.abs(oB)>90?-1:1; // face down, the calibration offset flips over
+  const ux=u[0]-fd*c[0],uy=u[1]-fd*c[1];
+  if(Math.hypot(ux,uy)<.052)return place; // within about 3° of flat: no clear highest point, keep the last one
   place=((Math.round(Math.atan2(uy,ux)/(Math.PI/4))%8)+8)%8;return place;
 }
 let burst=null;
@@ -1000,9 +1004,11 @@ function bellTick(){
   const now=ac.currentTime;
   if(!burst){
     if(mag>B_ON&&thumb===null){
-      const k=highest(),f=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
-      const os=[[1,1],[2,.35],[3,.15],[4.2,.08],[5.4,.06]].map(([m,a])=>{const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a;if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);return o});
-      const ci=f===220?0:colourOf({s:TONES.indexOf(f)+1});
+      const k=highest(),fs=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
+      // low notes voiced like Mist's lowest bell, with strong overtones so small phone speakers carry them
+      const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){
+        const o=ac.createOscillator(),og=ac.createGain();o.type='sine';o.frequency.value=f*m;og.gain.value=a/fs.length**.5;if(keyNode)keyNode.connect(o.detune);o.connect(og);og.connect(g);o.start(now);os.push(o)}
+      const ci=PLACE_CI[k];
       const rp={x:W*(.15+.7*Math.random()),y:H*(.15+.7*Math.random()),ci,age:0,str:.2,life:2.2};ripples.push(rp);while(ripples.length>VL.maxRip*2)ripples.shift();
       burst={g,os,peak:mag,t0:now,rp,amp:0};live.add(burst);
       // too many ringing at once: hush the oldest
@@ -1089,7 +1095,7 @@ function tick(now){
     const ct=ac.currentTime;
     drone.g.gain.setTargetAtTime(faceDn*.17*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still
     // the thumb's note follows how fast the phone moves: faint when still, full when moving fast
-    noteGain=.1+.9*Math.pow(spd,1.2);
+    noteGain=1.4*(.1+.9*Math.pow(spd,1.2)); // about 3 dB louder than before
     drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush
   }
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;

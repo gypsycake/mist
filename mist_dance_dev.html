@@ -1315,7 +1315,7 @@ function showKeys(){
   choosing=true;let r=keyRoot,si=keyScale;
   const k=document.createElement('div');k.id='keys';
   k.innerHTML=`<div><h3>Root note</h3><div class="notes">${NOTE_NAMES_K.map((n,i)=>`<button data-r="${i}">${n}</button>`).join('')}</div></div>
-<div class="mid"><b>Tap here to start</b><span class="sel"></span><span>Or just tap here for the default, A major pentatonic</span></div>
+<div class="mid"><b>Tap here to start</b><span class="sel"></span></div>
 <div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>`;
   document.body.appendChild(k);
   const show=()=>{k.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r));

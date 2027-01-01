@@ -1192,7 +1192,7 @@ cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!started)return;
   // any finger already down: this one is a swipe or another resting note; with none down it's the thumb
   if(thumb!==null||[...others.values()].some(o=>o.held)){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
-  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;
+  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;thumbPath=[[tx,ty]];
   if(![...others.values()].some(o=>o.held))vx=vy=0; // fingers still drawing keep their movement
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
   if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
@@ -1200,7 +1200,7 @@ cv.addEventListener('pointerdown',e=>{
   const vt=touches.get(VID);if(vt)vt.dance=true; // its loudness comes from movement speed only
 });
 cv.addEventListener('pointermove',e=>{
-  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;return}
+  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;thumbPath.push([tx,ty]);return}
   const o=others.get(e.pointerId);if(!o)return;o.x=e.clientX;o.y=e.clientY;
   if(!o.held&&Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
 });
@@ -1220,7 +1220,47 @@ const lift=e=>{
   if(e.pointerId!==thumb)return;thumb=null;
   // a quick touch is not a tap bell here, just a short line
   up(fake(px,py,performance.now()-thumbT<TAP_MS?'pointercancel':'pointerup'));
+  // an L drawn with one finger, nothing else on the screen: listen to the song and change key
+  if(!others.size&&!choosing){const c=isL(thumbPath);if(c)listenMidPlay(c)}
 };
+// --- the L: a stroke down, then a stroke to the right, with the finger itself (not the phone's movement) ---
+let thumbPath=[];
+function isL(p){
+  if(p.length<6)return null;
+  let ci=0,best=-1e9;p.forEach(([x,y],i)=>{if(y-x>best){best=y-x;ci=i}}); // the corner: furthest down and left
+  const [sx,sy]=p[0],[cx,cy]=p[ci],[ex,ey]=p[p.length-1],m=Math.min(innerWidth,innerHeight);
+  const down=cy-sy,across=ex-cx;
+  if(down<.15*m||across<.12*m)return null;                          // both strokes long enough
+  if(Math.abs(cx-sx)>.45*down||Math.abs(ey-cy)>.45*across)return null; // fairly straight down, then fairly straight across
+  return [cx,cy];
+}
+// --- listening mid-play: white fills the screen from the L's corner and pulses while it listens, then shrinks
+// away and the new key's name shows and fades ---
+const wcss=document.createElement('style');
+wcss.textContent=`#lwipe{position:fixed;z-index:19;border-radius:50%;background:#fff;pointer-events:none;width:0;height:0;transform:translate(-50%,-50%);transition:width .9s ease-out,height .9s ease-out,opacity .9s}
+#lwipe.pulse{animation:lpulse 1.6s ease-in-out infinite}
+@keyframes lpulse{50%{opacity:.82}}
+#lname{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:19;text-align:center;color:#dfe6f7;font:200 clamp(30px,9vw,46px)/1.2 system-ui,-apple-system,sans-serif;text-shadow:0 0 24px rgba(200,215,255,.5);pointer-events:none;transition:opacity 1.6s;padding:0 20px}
+#lname small{display:block;font-size:15px;opacity:.6;margin-top:10px}`;
+document.head.appendChild(wcss);
+async function listenMidPlay([x,y]){
+  choosing=true; // no bells, brass or rolling while listening
+  const mv=master?master.gain.value:1;if(master)master.gain.setTargetAtTime(0,ac.currentTime,.12); // quiet, so only the song is heard
+  const w=document.createElement('div');w.id='lwipe';w.style.left=x+'px';w.style.top=y+'px';document.body.appendChild(w);
+  const full=2.3*Math.hypot(innerWidth,innerHeight)+'px';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{w.style.width=w.style.height=full}));
+  setTimeout(()=>w.classList.add('pulse'),900);
+  const res=await hearKey(10);
+  w.classList.remove('pulse');w.style.width=w.style.height='0px';w.style.opacity='0';setTimeout(()=>w.remove(),950);
+  let msg;
+  if(res.error)msg=`<small>${res.error}</small>`;
+  else{const r=heardR(res);applyKey(r,res.s);msg='Dance in '+keyName(Math.round(r),res.s)+
+    (Math.abs(r-Math.round(r))>=.05?`<small>tuned ${Math.round(Math.abs(r-Math.round(r))*100)} cents ${r>Math.round(r)?'above':'below'} standard pitch, to match the song</small>`:'')}
+  if(master)master.gain.setTargetAtTime(mv,ac.currentTime,.3);
+  choosing=false;
+  setTimeout(()=>{const n=document.createElement('div');n.id='lname';n.innerHTML=msg;document.body.appendChild(n);
+    setTimeout(()=>n.style.opacity='0',2200);setTimeout(()=>n.remove(),4000)},700);
+}
 cv.addEventListener('pointerup',lift);cv.addEventListener('pointercancel',lift);
 let lastF=performance.now();
 function tick(now){
@@ -1256,6 +1296,54 @@ function tick(now){
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;
 }
 requestAnimationFrame(tick);
+// ===== hearing the key of a song through the microphone ===============================================
+// Listens for `secs` seconds on the phone only (nothing is recorded or sent), measures how much of each of the
+// 12 notes sounds (all octaves together) and how far the song's tuning sits from standard piano pitch, then
+// matches that against every scale on every root: the root counts most, then the fifth, then the other notes.
+// Resolves to {s, root, tune} (tune in semitones), or {error}.
+const rOfN=n=>9+(((n-9+6)%12+12)%12-6); // a note (0 = C ... 11 = B) as a slider position (9 + semitones from A)
+function keyName(r,si){const n=((Math.round(r)%12)+12)%12,c=Math.round((r-Math.round(r))*100),nm=SCALES[si][0];
+  return NOTE_NAMES_K[n]+(SCALES[si][4]==='harmonium'&&!c?` (${HARMONIUM[n]})`:'')+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')+' '+(si<4?nm.toLowerCase():nm)}
+async function hearKey(secs,onLeft){
+  if(!ac)return {error:'no sound'};
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(_){return {error:'The microphone wasn\u2019t allowed, so I can\u2019t listen.'}}
+  if(ac.state!=='running')ac.resume();
+  const src=ac.createMediaStreamSource(stream),an=ac.createAnalyser();an.fftSize=16384;an.smoothingTimeConstant=0;src.connect(an);
+  const db=new Float32Array(an.frequencyBinCount),sr=ac.sampleRate,N=an.fftSize,peaks=[];
+  const lo=Math.floor(60*N/sr),hi=Math.ceil(2000*N/sr),t0=performance.now();
+  await new Promise(done=>{
+    const tick=()=>{
+      const left=secs-(performance.now()-t0)/1000;
+      if(left<=0){done();return}
+      if(onLeft)onLeft(left);
+      an.getFloatFrequencyData(db);let top=-200;for(let i=lo;i<hi;i++)if(db[i]>top)top=db[i];
+      const fr=[];
+      for(let i=lo+1;i<hi-1;i++){const b=db[i];if(b>db[i-1]&&b>=db[i+1]&&b>top-45&&b>-95){
+        const a=db[i-1],c=db[i+1],d=.5*(a-c)/(a-2*b+c||1e-9); // the peak's exact frequency, between bins
+        fr.push([(i+d)*sr/N,Math.pow(10,b/20)])}}
+      fr.sort((x,y)=>y[1]-x[1]);for(const p of fr.slice(0,24))peaks.push(p);
+      setTimeout(tick,100);
+    };tick();
+  });
+  stream.getTracks().forEach(t=>t.stop());try{src.disconnect()}catch(_){}
+  if(peaks.length<50)return {error:'I couldn\u2019t hear enough music. Try turning it up.'};
+  // the song's tuning: a weighted average of how sharp or flat each peak is, taken round a circle so +49 and
+  // \u221249 cents count as near each other
+  let sx=0,sy=0;const mids=peaks.map(([f,w])=>[69+12*Math.log2(f/440),Math.pow(w,.6)]);
+  for(const [m,w] of mids){const fr=m-Math.round(m);sx+=w*Math.cos(2*Math.PI*fr);sy+=w*Math.sin(2*Math.PI*fr)}
+  const tune=Math.atan2(sy,sx)/(2*Math.PI);
+  const chroma=Array(12).fill(0);for(const [m,w] of mids)chroma[((Math.round(m-tune)%12)+12)%12]+=w;
+  const corr=(x,y)=>{const mx=x.reduce((a,b)=>a+b)/12,my=y.reduce((a,b)=>a+b)/12;let n=0,dx=0,dy=0;
+    for(let i=0;i<12;i++){n+=(x[i]-mx)*(y[i]-my);dx+=(x[i]-mx)**2;dy+=(y[i]-my)**2}return n/Math.sqrt(dx*dy||1e-9)};
+  let best=null;
+  SCALES.forEach(([nm,sc],s)=>{for(let root=0;root<12;root++){const T=Array(12).fill(0);for(const d of sc)T[(root+d)%12]=1;T[root]+=1.2;if(sc.includes(7))T[(root+7)%12]+=.6;
+    const score=corr(chroma,T);if(!best||score>best.score)best={s,root,score}}});
+  return {s:best.s,root:best.root,tune};
+}
+// the slider position for a heard key, tuned to the song
+const heardR=x=>{let v=rOfN(x.root)+x.tune;if(v>14.5)v-=12;if(v<2.5)v+=12;return Math.round(v*200)/200};
 // ===== choosing the key: a root note and a scale, after the calibration tap ===========================
 // Every note in Mist dance is written in A major pentatonic (A B C# E F#). A choice moves them all: the root
 // to the chosen note (staying within a few semitones of A, so nothing goes much higher or lower), and each
@@ -1339,7 +1427,7 @@ document.head.appendChild(kcss);
 function showKeys(){
   // a note (0 = C ... 11 = B) as a slider position: 9 + its semitones from A, kept within -6 to +5, so the
   // slider runs from D# (lowest) to D (highest) with no jump in pitch
-  const rOf=n=>9+(((n-9+6)%12+12)%12-6);
+  const rOf=rOfN;
   choosing=true;let r=keyRoot,si=keyScale;
   const k=document.createElement('div');k.id='keys';
   k.innerHTML=`<div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>
@@ -1377,52 +1465,13 @@ function showKeys(){
   // recorded or sent), and picks the scale and root that fit it best, tuned to the song ---
   let listening=false;
   async function listen(){
-    if(listening||!ac)return;listening=true;heard.innerHTML='';
-    let stream;
-    try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
-    catch(_){heard.textContent='The microphone wasn\u2019t allowed, so I can\u2019t listen.';listening=false;return}
-    if(ac.state!=='running')ac.resume();
-    const src=ac.createMediaStreamSource(stream),an=ac.createAnalyser();an.fftSize=16384;an.smoothingTimeConstant=0;src.connect(an);
-    const db=new Float32Array(an.frequencyBinCount),sr=ac.sampleRate,N=an.fftSize,peaks=[];
-    const lo=Math.floor(60*N/sr),hi=Math.ceil(2000*N/sr),SECS=10,t0=performance.now();
-    await new Promise(done=>{
-      const tick=()=>{
-        const left=SECS-(performance.now()-t0)/1000;
-        if(left<=0){done();return}
-        lb.textContent=`Listening\u2026 ${Math.ceil(left)}`;
-        an.getFloatFrequencyData(db);let top=-200;for(let i=lo;i<hi;i++)if(db[i]>top)top=db[i];
-        const fr=[];
-        for(let i=lo+1;i<hi-1;i++){const b=db[i];if(b>db[i-1]&&b>=db[i+1]&&b>top-45&&b>-95){
-          const a=db[i-1],c=db[i+1],d=.5*(a-c)/(a-2*b+c||1e-9); // the peak's exact frequency, between bins
-          fr.push([(i+d)*sr/N,Math.pow(10,b/20)])}}
-        fr.sort((x,y)=>y[1]-x[1]);for(const p of fr.slice(0,24))peaks.push(p);
-        setTimeout(tick,100);
-      };tick();
-    });
-    stream.getTracks().forEach(t=>t.stop());try{src.disconnect()}catch(_){}
+    if(listening)return;listening=true;heard.textContent='';
+    const x=await hearKey(10,left=>lb.textContent=`Listening\u2026 ${Math.ceil(left)}`);
     lb.textContent='Listen again';listening=false;
-    if(peaks.length<50){heard.textContent='I couldn\u2019t hear enough music. Try turning it up and listening again.';return}
-    // how far the song's tuning sits from standard piano pitch (a weighted average of how sharp or flat each
-    // peak is, taken round a circle so +49 and \u221249 cents count as near each other)
-    let sx=0,sy=0;const mids=peaks.map(([f,w])=>[69+12*Math.log2(f/440),Math.pow(w,.6)]);
-    for(const [m,w] of mids){const fr=m-Math.round(m);sx+=w*Math.cos(2*Math.PI*fr);sy+=w*Math.sin(2*Math.PI*fr)}
-    const tune=Math.atan2(sy,sx)/(2*Math.PI);
-    // how much of each of the 12 notes was heard (all octaves together)
-    const chroma=Array(12).fill(0);for(const [m,w] of mids)chroma[((Math.round(m-tune)%12)+12)%12]+=w;
-    // match against every scale on every root: the root counts most, then the fifth, then the other notes
-    const corr=(x,y)=>{const mx=x.reduce((a,b)=>a+b)/12,my=y.reduce((a,b)=>a+b)/12;let n=0,dx=0,dy=0;
-      for(let i=0;i<12;i++){n+=(x[i]-mx)*(y[i]-my);dx+=(x[i]-mx)**2;dy+=(y[i]-my)**2}return n/Math.sqrt(dx*dy||1e-9)};
-    const res=[];
-    SCALES.forEach(([nm,sc],s)=>{for(let root=0;root<12;root++){const T=Array(12).fill(0);for(const d of sc)T[(root+d)%12]=1;T[root]+=1.2;if(sc.includes(7))T[(root+7)%12]+=.6;
-      res.push({s,root,score:corr(chroma,T)})}});
-    res.sort((a,b)=>b.score-a.score);
-    const pick=x=>{si=x.s;let v=rOf(x.root)+tune;if(v>14.5)v-=12;if(v<2.5)v+=12;r=Math.round(v*200)/200;show()};
-    pick(res[0]);
-    // the best three, to tap between (close relatives often share the same notes)
-    const top=[],seen=new Set();for(const x of res){const key=x.s+'/'+x.root;if(!seen.has(key)){seen.add(key);top.push(x)}if(top.length===3)break}
-    heard.innerHTML='Best matches: '+top.map((x,i)=>`<button type="button" data-h="${i}">${nameOf(x.root+tune).replace(/ [+\u2212]\d+ cents/,'')} ${SCALES[x.s][0]}</button>`).join(' ')+
-      (Math.abs(tune)>=.05?`<br><span>The song is tuned ${Math.round(Math.abs(tune)*100)} cents ${tune>0?'above':'below'} standard pitch, so the root is set to match.</span>`:'');
-    heard.querySelectorAll('[data-h]').forEach(b=>b.addEventListener('click',ev=>{ev.stopPropagation();pick(top[+b.dataset.h])}));
+    if(x.error){heard.textContent=x.error;return}
+    // always the single best match
+    si=x.s;r=heardR(x);show();
+    heard.textContent='Heard: '+keyName(r,si)+(Math.abs(x.tune)>=.05?` (the song is tuned ${Math.round(Math.abs(x.tune)*100)} cents ${x.tune>0?'above':'below'} standard pitch)`:'');
   }
   k.addEventListener('click',e=>{
     if(e.target.closest('.listen')){e.stopPropagation();listen();return}
@@ -1435,7 +1484,7 @@ function showKeys(){
   });
   show();
 }
-window.__dance={get key(){return keyRoot.toFixed(2)+' '+SCALES[keyScale][0]},get tones(){return TONES.map(Math.round)},get brassF(){return BRASS.map(b=>Math.round(b[1]))},get placeF(){return PLACE_F.map(p=>Math.round(p[0]))},get circF(){return {xz:CIRCLE_SETS.xz.map(p=>Math.round(p[0])),yz:CIRCLE_SETS.yz.map(p=>Math.round(p[0]))}},get rootF(){return LEVELS.map(l=>l.root.map(p=>Math.round(p[0])))},get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+window.__dance={get level(){return master?master.gain.value:null},get choosing(){return choosing},get key(){return keyRoot.toFixed(2)+' '+SCALES[keyScale][0]},get tones(){return TONES.map(Math.round)},get brassF(){return BRASS.map(b=>Math.round(b[1]))},get placeF(){return PLACE_F.map(p=>Math.round(p[0]))},get circF(){return {xz:CIRCLE_SETS.xz.map(p=>Math.round(p[0])),yz:CIRCLE_SETS.yz.map(p=>Math.round(p[0]))}},get rootF(){return LEVELS.map(l=>l.root.map(p=>Math.round(p[0])))},get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
 }
 
 }

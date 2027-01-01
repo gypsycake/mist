@@ -978,13 +978,14 @@ st.addEventListener('click',()=>{
 });
 // --- bells from quick movements ---
 // The note comes from the phone's highest point: 8 places (4 corners, 4 sides). Each side rings the brass
-// note of that side (top E, right C#, bottom A, left B); a corner rings the two brass notes either side of it. A side is chosen when its two corners are at similar heights:
+// note of that side (top E, right C#, bottom A, left B); each corner rings one note of its own, between its
+// two sides' notes: top right D, bottom right C, bottom left A#, top left D#. A side is chosen when its two corners are at similar heights:
 // the phone is treated as square and each place gets an equal 45° slice of tilt direction, so when tilted
 // every which way all 8 come up equally often. (When two corners differ in height by less than 0.77 of the
 // tilt, the side between them plays.)
 const PLACES=['right side','bottom right corner','bottom side','bottom left corner','left side','top left corner','top side','top right corner'];
-const PLACE_F=[[277.18],[277.18,220],[220],[220,246.94],[246.94],[246.94,329.63],[329.63],[329.63,277.18]];
-const PLACE_CI=[2,2,0,0,3,3,5,5];
+const PLACE_F=[[277.18],[261.63],[220],[233.08],[246.94],[311.13],[329.63],[293.66]];
+const PLACE_CI=[2,6,0,7,3,8,5,4];
 let oB=null,oG=null,place=6;
 addEventListener('deviceorientation',e=>{if(e.beta!=null){oB=e.beta;oG=e.gamma}});
 function highest(){

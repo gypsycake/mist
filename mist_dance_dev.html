@@ -1282,7 +1282,7 @@ function applyKey(r,si){
   // one note: keeps its octave and any slight detune, moves to the matching note of the scale
   const map=f=>{const m=midiOf(f),n=Math.round(m),dev=m-n,k=n-45,oct=Math.floor(k/12),iv=((k%12)+12)%12,pi=PENT.indexOf(iv);
     const ni=L===5&&pi>=0?sc[pi]:near(iv);return fOf(base+12*oct+ni+dev)};
-  const degOf=f=>{const m=Math.round(midiOf(f))-base,oct=Math.floor(m/12),iv=((m%12)+12)%12;return oct*L+Math.max(0,sc.indexOf(iv))};
+  const degOf=f=>{const m=Math.round(midiOf(f)-base),oct=Math.floor(m/12),iv=((m%12)+12)%12;return oct*L+Math.max(0,sc.indexOf(iv))};
   const gen=d=>fOf(base+12*Math.floor(d/L)+sc[((d%L)+L)%L]);
   // a run of consecutive notes: the first one moves, the rest follow through the scale
   const run=arr=>{const d0=degOf(map(arr[0]));return arr.map((_,k)=>gen(d0+k))};
@@ -1306,6 +1306,8 @@ kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;displa
 #keys .modes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #keys button{font:inherit;color:inherit;background:rgba(214,226,255,.05);border:1px solid rgba(214,226,255,.25);border-radius:9px;min-height:46px;padding:4px;cursor:pointer}
 #keys .notes button{aspect-ratio:1;font-size:18px}
+#keys input[type=range]{width:100%;margin:14px 0 2px;accent-color:#cfd8f0}
+#keys .tune{text-align:center;font-size:14px;opacity:.7;min-height:1.3em}
 #keys button.on{background:rgba(214,226,255,.2);border-color:rgba(214,226,255,.85)}
 #keys .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;gap:10px}
 #keys .mid b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.4)}
@@ -1314,13 +1316,19 @@ document.head.appendChild(kcss);
 function showKeys(){
   choosing=true;let r=keyRoot,si=keyScale;
   const k=document.createElement('div');k.id='keys';
-  k.innerHTML=`<div><h3>Root note</h3><div class="notes">${NOTE_NAMES_K.map((n,i)=>`<button data-r="${i}">${n}</button>`).join('')}</div></div>
+  k.innerHTML=`<div><h3>Root note</h3><div class="notes">${NOTE_NAMES_K.map((n,i)=>`<button data-r="${i}">${n}</button>`).join('')}</div>
+<input type="range" min="-0.5" max="11.5" step="0.01" aria-label="Root pitch, between the notes too"><div class="tune"></div></div>
 <div class="mid"><b>Tap here to start</b><span class="sel"></span></div>
 <div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>`;
   document.body.appendChild(k);
+  // the slider sets the root anywhere between the notes, and clicks onto a note when close to one
+  const sl=k.querySelector('input[type=range]'),tune=k.querySelector('.tune');
+  const nameOf=v=>{const n=((Math.round(v)%12)+12)%12,c=Math.round((v-Math.round(v))*100);return NOTE_NAMES_K[n]+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')};
+  sl.addEventListener('input',()=>{let v=+sl.value;if(Math.abs(v-Math.round(v))<.1)v=Math.round(v);r=v;show()});
   const show=()=>{k.querySelectorAll('[data-r]').forEach(b=>b.classList.toggle('on',+b.dataset.r===r));
+    sl.value=r;tune.textContent=Number.isInteger(r)?'':'Between notes: '+nameOf(r);
     k.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',+b.dataset.s===si));
-    k.querySelector('.sel').textContent=NOTE_NAMES_K[r]+' '+SCALES[si][0].toLowerCase()};
+    k.querySelector('.sel').textContent=nameOf(r)+' '+SCALES[si][0].toLowerCase()};
   k.addEventListener('click',e=>{
     const b=e.target.closest('button');
     if(b){if(b.dataset.r!==undefined)r=+b.dataset.r;if(b.dataset.s!==undefined)si=+b.dataset.s;show();return}
@@ -1328,7 +1336,7 @@ function showKeys(){
   });
   show();
 }
-window.__dance={get key(){return NOTE_NAMES_K[keyRoot]+' '+SCALES[keyScale][0]},get tones(){return TONES.map(Math.round)},get brassF(){return BRASS.map(b=>Math.round(b[1]))},get placeF(){return PLACE_F.map(p=>Math.round(p[0]))},get circF(){return {xz:CIRCLE_SETS.xz.map(p=>Math.round(p[0])),yz:CIRCLE_SETS.yz.map(p=>Math.round(p[0]))}},get rootF(){return LEVELS.map(l=>l.root.map(p=>Math.round(p[0])))},get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+window.__dance={get key(){return keyRoot.toFixed(2)+' '+SCALES[keyScale][0]},get tones(){return TONES.map(Math.round)},get brassF(){return BRASS.map(b=>Math.round(b[1]))},get placeF(){return PLACE_F.map(p=>Math.round(p[0]))},get circF(){return {xz:CIRCLE_SETS.xz.map(p=>Math.round(p[0])),yz:CIRCLE_SETS.yz.map(p=>Math.round(p[0]))}},get rootF(){return LEVELS.map(l=>l.root.map(p=>Math.round(p[0])))},get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
 }
 
 }

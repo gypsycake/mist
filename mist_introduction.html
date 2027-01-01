@@ -218,6 +218,9 @@ let flute=null,wind=null,brass=null,brassIdle=0,fluteOct=null;
 // a "V" with one finger. Singing while drawing a "^" switches it off again (and the notes glide back to A).
 // Breath (blowing) always works.
 let fluteOn=false;
+// the introduction unlocks each feature when it explains it
+window.__allow=window.__allow||{drag:true,wobble:true,fling:true,tapRaise:true,breath:true,flute:true,tilt:true};
+const AL=k=>window.__allow[k]!==false;
 function setFlute(on,x,y){
   if(on===fluteOn)return;fluteOn=on;log('singing flute '+(on?'on':'off'));
   wipe={on,t0:performance.now()};
@@ -357,7 +360,7 @@ function micTick(now,dt){
     const blowing=r.conf<MIC_BLOW_CONF&&shhRatio>SHH_RATIO&&shhDb>SHH_DB; // a "shhh"
     // blowing: quick to rise, slow to die away
     // breath strength follows how hard you blow, smoothly from a soft breath (near 0) up to full (1)
-    const bt=blowing?Math.min(1,(shhDb-SHH_DB)/SHH_RANGE):0;
+    const bt=blowing&&AL('breath')?Math.min(1,(shhDb-SHH_DB)/SHH_RANGE):0;
     blowEnv=bt>blowEnv?blowEnv+(bt-blowEnv)*.35:blowEnv*.955;
     if(singing){
       const midi=Math.round(69+12*Math.log2(r.pitch/440));
@@ -413,6 +416,7 @@ function onTilt(e){
   const nb2=x=>{const d=Math.abs(x)/r;return Math.sign(x)*Math.min(1,Math.max(0,(d-BRASS_FROM)/(BRASS_FULL-BRASS_FROM)))};
   const bx=nb2((e.gamma-nG)*r),by=nb2((e.beta-nB)*r);
   brX=bx*Math.cos(ang)+by*Math.sin(ang);brY=-bx*Math.sin(ang)+by*Math.cos(ang);
+  if(!AL('tilt')){tiltX=tiltY=brX=brY=0} // readings still counted, but no rolling or brass yet
 }
 function startTilt(){
   if(tiltAsked)return;tiltAsked=true;
@@ -670,7 +674,7 @@ function tickSound(now,dt){
     // finger vibrato: is the finger holding one spot? (extent of the last 0.6 s)
     let lx0=1e9,lx1=-1e9,ly0=1e9,ly1=-1e9;
     for(let i=t.hist.length-3;i>=0&&now-t.hist[i+2]<600;i-=3){const x=t.hist[i],y=t.hist[i+1];if(x<lx0)lx0=x;if(x>lx1)lx1=x;if(y<ly0)ly0=y;if(y>ly1)ly1=y}
-    const gate=t.fade?0:1-sm(HOLD_SPOT[0],HOLD_SPOT[1],Math.hypot(lx1-lx0,ly1-ly0)/D);
+    const gate=t.fade||!AL('wobble')?0:1-sm(HOLD_SPOT[0],HOLD_SPOT[1],Math.hypot(lx1-lx0,ly1-ly0)/D);
     if(t.cx===undefined){t.cx=t.x;t.cy=t.y}
     {const k=Math.min(1,dt*2.5);t.cx+=(t.x-t.cx)*k;t.cy+=(t.y-t.cy)*k}
     const off=Math.max(-1,Math.min(1,((t.x-t.cx)+(t.cy-t.y))/(WOB_PX*D)));
@@ -693,13 +697,13 @@ function tickSound(now,dt){
     const cut=v.fc*BR_LO*Math.pow(BR_HI/BR_LO,py);
     setP(v.filt.frequency,cut,.06,ct);setP(v.filt2.frequency,cut,.06,ct);
   }
-  const airT=held?AIR_MAX*right*right*(.6+.4*(1-Math.cos(2*Math.PI*(now-t0)/AIR_PERIOD))/2):0;
+  const airT=held&&AL('drag')?AIR_MAX*right*right*(.6+.4*(1-Math.cos(2*Math.PI*(now-t0)/AIR_PERIOD))/2):0;
   setP(air.gain,airT,held?.08:.8,ct);
 }
 
 // which note the next new touch would get (for a tap's bell and colour, without building the note)
 function peekNote(){
-  if(!ac||!root.busy)return {root:true,f:110,ci:0};
+  if(!ac||!root.busy||!AL('tapRaise'))return {root:true,f:110,ci:0};
   let s=1;while(used.has(s))s++;
   return {root:false,s,f:TONES[(s-1)%TONES.length]*(s>TONES.length?2:1),ci:colourOf({s})};
 }
@@ -772,13 +776,13 @@ function up(e){
     for(let i=0;i<ripples.length-cap;i++){const o=ripples[i];o.life=Math.min(o.life,o.age+.35)}
     while(ripples.length>cap*2)ripples.shift();
   }
-  if(t&&e.type==='pointerup'&&t.path&&touches.size===1&&lastSing>t.start){
+  if(t&&e.type==='pointerup'&&t.path&&touches.size===1&&lastSing>t.start&&AL('flute')){
     const sh=shapeOf(t.path),cxp=t.path.reduce((a,p)=>a+p[0],0)/t.path.length,cyp=t.path.reduce((a,p)=>a+p[1],0)/t.path.length;
     if(sh==='V')setFlute(true,cxp,cyp);else if(sh==='^')setFlute(false,cxp,cyp);
   }
   if(t){
     const sp=Math.hypot(t.vx,t.vy)/Math.hypot(W,H);
-    if(e.type==='pointerup'&&t.voice&&sp>FLING){t.age=0;t.fade=1;ghosts.push(t);if(t.voice.rec)t.voice.rec.tier=2;window.__fling&&window.__fling()}
+    if(e.type==='pointerup'&&t.voice&&sp>FLING&&AL('fling')){t.age=0;t.fade=1;ghosts.push(t);if(t.voice.rec)t.voice.rec.tier=2;window.__fling&&window.__fling()}
     else dropVoice(t.voice);
   }
   touches.delete(e.pointerId);if(!touches.size)held=false}
@@ -833,7 +837,7 @@ function frame(now){
     if(g.fade<=0){dropVoice(g.voice);ghosts.splice(i,1)}
   }
   // give a touch its note only once it's clearly a hold or a drag, not a tap
-  for(const t of touches.values())if(t.want&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
+  for(const t of touches.values())if(t.want&&AL('drag')&&(now-t.start>TAP_MS||t.far>=TAP_PX)){
     t.want=false;t.voice=takeVoice();t.ci=colourOf(t.voice);
   }
   monitor(now,dt);enforce();window.__tut&&window.__tut(now,dt);micTick(now,dt);if((++hc&15)===0){checkSound();dbgShow()}
@@ -841,10 +845,11 @@ function frame(now){
   // feed: fizz always while touching, cloud only along movement (ghosts make cloud, no fizz)
   for(const t of [...touches.values(),...ghosts]){
     // no mist until it's clearly not a tap (held past TAP_MS or moved)
-    if(!t.fade&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
+    if(!t.fade&&AL('drag')&&(now-t.start>TAP_MS||t.far>=TAP_PX))for(let i=0;i<VL.fizz;i++)spark(t.x,t.y,t.ci);
     const dx=t.x-t.px,dy=t.y-t.py,d=Math.hypot(dx,dy);
     t.acc+=d;
     const step=7;
+    if(!AL('drag'))t.acc=0;
     if(t.acc>=step){
       const n=Math.floor(t.acc/step);
       for(let i=0;i<n;i++){const f=(i+1)/n;puff(t.px+dx*f,t.py+dy*f,dx,dy,t.ci)}
@@ -969,7 +974,8 @@ window.__mist={enableMic,enableTilt,touches,ghosts,get W(){return W},get H(){ret
 // All notes are available throughout.
 const M=window.__mist,G=document.getElementById('guide'),RING=document.getElementById('ring');
 const ASK=document.getElementById('ask'),YES=ASK.querySelector('.yes'),NO=ASK.querySelector('.no');
-window.__extra=9;
+const A=window.__allow;for(const k in A)A[k]=false; // everything but taps starts locked
+window.__extra=0; // one note at a time until other fingers are introduced
 const tapAt=(fx,fy)=>({tap:[fx,fy]});
 // helpers over the sounding fingers
 const live=()=>[...M.touches.values()].filter(t=>t.voice);
@@ -978,33 +984,33 @@ const steps=[
   {txt:'tap here',pos:[.8,.16],...tapAt(.8,.16)},
   {txt:'tap here',pos:[.5,.5],...tapAt(.5,.5)},
   {txt:'tap here',pos:[.2,.84],...tapAt(.2,.84),done:'Taps ring softer towards the bottom left, and stronger towards the top right.'},
-  {txt:'Hold one finger down and draw back and forth along a short line',need:2,ok:()=>anyT(t=>t.ext>.06&&t.ext<.45&&t.spd>.03)},
+  {un:{drag:true},txt:'Hold one finger down and draw back and forth along a short line',need:2,ok:()=>anyT(t=>t.ext>.06&&t.ext<.45&&t.spd>.03)},
   {txt:'Make the line longer',need:1.5,ok:()=>anyT(t=>t.ext>.7),done:'A bigger line is louder.'},
   {txt:'Now go back and forth slowly',need:3,ok:()=>anyT(t=>t.ext>.12&&t.spd>.01&&t.spd<.2)},
   {txt:'Now faster',need:1.5,ok:()=>anyT(t=>t.spd>.45),done:'Can you hear the sound changing?'},
-  {txt:'Hold one spot and gently rock your finger',need:1.2,ok:()=>anyT(t=>t.wobbling>.5),done:'That\u2019s vibrato.'},
-  {txt:'Draw quickly, then flick your finger off the screen',fling:true,done:'The note glides on and fades away.'},
-  {txt:'Now use your other hand.<small>Keep one finger down and add a second</small>',need:1,ok:()=>live().length>=2,done:'Each finger plays its own note, in its own colour.'},
+  {un:{wobble:true},txt:'Hold one spot and gently rock your finger',need:1.2,ok:()=>anyT(t=>t.wobbling>.5),done:'That\u2019s vibrato.'},
+  {un:{fling:true},txt:'Draw quickly, then flick your finger off the screen',fling:true,done:'The note glides on and fades away.'},
+  {extra:2,txt:'Now use your other hand.<small>Keep one finger down and add a second</small>',need:1,ok:()=>live().length>=2,done:'Each finger plays its own note, in its own colour.'},
   {txt:'Move both fingers in different ways',need:2.5,ok:()=>live().filter(t=>t.ext>.2).length>=2,done:'Each note follows its own finger, and they always harmonise.'},
   {txt:'Try three fingers at once',need:1.5,ok:()=>live().length>=3},
-  {txt:'Add more fingers \u2013 up to ten notes',need:1.5,ok:()=>live().length>=4,done:'Each new finger adds a higher note.'},
+  {extra:9,txt:'Add more fingers \u2013 up to ten notes',need:1.5,ok:()=>live().length>=4,done:'Each new finger adds a higher note.'},
   // tapping higher notes: fingers held still on one hand raise the note the other hand taps
   {txt:'Lift all your fingers, then tap anywhere',tapAny:0},
-  {txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand</small>',tapAny:1},
+  {un:{tapRaise:true},txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand</small>',tapAny:1},
   {txt:'Now rest two fingers still,<small>and tap again</small>',tapAny:2,done:'Hear the notes rising? Each finger you hold down raises the note you tap.'},
   // breath, voice and tilt: if the tick box on the start screen wasn't ticked, offer to switch it on here or skip
   {offer:'mic',skip:()=>M.mic==='on',txt:'The next part uses the microphone.<small>Nothing is recorded or sent: Mist only listens on your phone</small>',yes:'Allow microphone',
    on:'Microphone on.',fail:'The microphone wasn\u2019t allowed, so this part is skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.',
    skipped:'Skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.'},
-  {txt:'Make a soft \u201cshhh\u201d sound<small>then a louder one</small>',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'A \u201cshhh\u201d brings mist up from the bottom and makes the wind. Softly for a wisp, louder for a rush.'},
-  {txt:'Sing a note, and while you sing, draw a V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
+  {un:{breath:true},txt:'Make a soft \u201cshhh\u201d sound<small>then a louder one</small>',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'A \u201cshhh\u201d brings mist up from the bottom and makes the wind. Softly for a wisp, louder for a rush.'},
+  {un:{flute:true},txt:'Sing a note, and while you sing, draw a V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
   {txt:'Try singing while you draw',skip:()=>M.mic!=='on'||!M.flute,timeout:20,need:3,ok:()=>live().length>0},
   {txt:'To switch the flute off, sing while you draw a ^',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},
   {offer:'tilt',skip:()=>M.tilt,txt:'The next part uses tilting your phone.',yes:'Allow tilt',
    on:'Tilt on. You can set a comfortable silent angle with Calibrate on the home screen.',fail:'This phone isn\u2019t sending tilt readings, so this part is skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.',
    skipped:'Skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.'},
-  {txt:'Hold your phone comfortably, then tilt it well over to one side',skip:()=>!M.tilt,timeout:25,need:1,ok:()=>M.brass>.35,done:'Each side plays its own brass note, and tilting to a corner plays two together.'},
-  {txt:'That\u2019s everything.<small>Play freely</small>',end:true}
+  {un:{tilt:true},txt:'Hold your phone comfortably, then tilt it well over to one side',skip:()=>!M.tilt,timeout:25,need:1,ok:()=>M.brass>.35,done:'Each side plays its own brass note, and tilting to a corner plays two together.'},
+  {un:{drag:true,wobble:true,fling:true,tapRaise:true,breath:true,flute:true,tilt:true},extra:9,txt:'That\u2019s everything.<small>Play freely</small>',end:true}
 ];
 // a step moves on by itself after this long, done or not, so nobody gets stuck
 const TIMEOUT=14;
@@ -1019,6 +1025,8 @@ function say(html,pos){G.classList.remove('on');setTimeout(()=>{G.innerHTML=html
 addEventListener('resize',()=>{const s=steps[i];if(s)place(phase==='done'?[.5,.12]:(s.pos||[.5,.12]))});
 function next(){
   i++;acc=0;age=0;flung=false;const s=steps[i];if(!s)return;
+  // unlock what this step introduces (even if the step itself is skipped)
+  if(s.un)Object.assign(A,s.un);if(s.extra!==undefined)window.__extra=s.extra;
   if(s.skip&&s.skip()){next();return}
   say(s.txt,s.pos);
   RING.classList.remove('on');

@@ -1247,7 +1247,7 @@ function tick(now){
   if(ac&&started){
     if(!drone||drone.ac!==ac)drone=makeDrone();
     const ct=ac.currentTime;
-    drone.g.gain.setTargetAtTime(faceDn*.17*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still
+    drone.g.gain.setTargetAtTime(faceDn*.12*Math.pow(Math.max(0,(spd-.06)/.94),1.2),ct,.2); // silent when still; about 3 dB quieter than before
     // the thumb's note follows how fast the phone moves: faint when still, full when moving fast
     noteGain=.08+1.0*Math.pow(spd,1.2); // faint when still, well above the brass when moving
     drone.lp.frequency.setTargetAtTime(380+1800*spd,ct,.2); // a slow move is a soft low shush, a fast one a brighter rush

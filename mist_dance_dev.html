@@ -937,7 +937,7 @@ checkStart();setTimeout(benchmark,300);
 //    ringing a bell, and the thumb carries straight on with the next note up
 //  - with the thumb down, a swipe of another finger away from the thumb moves its note up, towards it down;
 //    other fingers held fairly still play their own notes, as extra fingers do in Mist, and draw with the
-//    phone's movement exactly as the thumb does (starting from where each finger rests)
+//    phone's movement exactly as the thumb does (starting from where each finger rests), even after the thumb lifts
 //  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
 //    its note, just as dragging a finger does in Mist
 {
@@ -1093,7 +1093,8 @@ const others=new Map();
 cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!started)return;
   if(thumb!==null){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
-  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;vx=vy=0;
+  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;
+  if(![...others.values()].some(o=>o.held))vx=vy=0; // fingers still drawing keep their movement
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
   if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
   down(fake(px,py,'pointerdown'));
@@ -1130,13 +1131,17 @@ function tick(now){
   const dt=Math.min(.05,(now-lastF)/1000);lastF=now;
   spd+=(Math.min(1,.6*mag/6+.4*rot/360)-spd)*Math.min(1,dt*(mag/6>spd?5:1.5));
   holdCheck(now);
-  if(thumb!==null){
+  const drawing=thumb!==null||[...others.values()].some(o=>o.held);
+  if(drawing){
     // portrait: the phone's x is the screen's x; the phone's y points up the screen
     const dz=v=>Math.abs(v)<DEAD?0:v-Math.sign(v)*DEAD;
     vx+=dz(ax)*dt;vy-=dz(ay)*dt;const k=Math.exp(-DRAG*dt);vx*=k;vy*=k;
-    const dx=vx*PX_PER_MS*dt,dy=vy*PX_PER_MS*dt;px+=dx;py+=dy;
-    if(px<0){px=-px;vx=-vx}if(px>W){px=2*W-px;vx=-vx}if(py<0){py=-py;vy=-vy}if(py>H){py=2*H-py;vy=-vy}
-    move(fake(px,py,'pointermove'));
+    const dx=vx*PX_PER_MS*dt,dy=vy*PX_PER_MS*dt;
+    if(thumb!==null){px+=dx;py+=dy;
+      if(px<0){px=-px;vx=-vx}if(px>W){px=2*W-px;vx=-vx}if(py<0){py=-py;vy=-vy}if(py>H){py=2*H-py;vy=-vy}
+      move(fake(px,py,'pointermove'))}
+    // held extra fingers draw with the same movement, each from where it rests (kept on the screen),
+    // and carry on drawing after the thumb lifts
     // held extra fingers draw with the same movement, each from where it rests (kept on the screen)
     for(const [id,o] of others)if(o.held){
       o.px=Math.min(W,Math.max(0,o.px+dx));o.py=Math.min(H,Math.max(0,o.py+dy));

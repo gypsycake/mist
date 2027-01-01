@@ -930,7 +930,7 @@ checkStart();setTimeout(benchmark,300);
 // ===== Mist dance (dev) ==============================================================
 // Everything from Mist is switched off except tilt (rolling mist and brass, exactly as in Mist). Added:
 //  - bells from quick movements, their note set by which edge or corner of the phone is highest: louder the harder the acceleration, ringing on longer the longer the movement;
-//    silent while a thumb is on the screen
+//    silent while any finger is on the screen
 //  - Mist's soft shush while the phone faces down (off when it faces any other way), stronger and brighter the faster you move
 //  - the thumb's note gets louder the faster the phone moves
 //  - while the thumb is down, a jab throws the thumb's note (as loud as it was, fading as it glides) instead of
@@ -968,7 +968,8 @@ function onMotion(e){
     ax=g.x-grav.x;ay=g.y-grav.y;az=g.z-grav.z}
   mag=Math.hypot(ax,ay,az);
   const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
-  if(thumb!==null)jabTick();else bellTick();
+  // no bells while any finger is on the screen (the thumb, or fingers still resting after it lifts)
+  if(thumb!==null)jabTick();else if(!others.size)bellTick();
 }
 st.addEventListener('click',()=>{
   if(started)return;started=true;
@@ -1010,7 +1011,7 @@ function bellTick(){
   if(!ac)return;
   const now=ac.currentTime;
   if(!burst){
-    if(mag>B_ON&&thumb===null){
+    if(mag>B_ON&&thumb===null&&!others.size){
       const k=highest(),fs=PLACE_F[k],g=ac.createGain();g.gain.value=0;g.connect(master);
       // low notes voiced like Mist's lowest bell, with strong overtones so small phone speakers carry them
       const os=[];for(const f of fs)for(const [m,a] of [[1,.8],[2,.6],[3,.32],[4,.14],[5.4,.05]]){

@@ -33,7 +33,7 @@ The microphone and tilt features are off until you tick **Mic features** or **Ti
 
 Mist together has no microphone or tilt features.
 
-Mist dance: hold the phone flat and tap to start (that sets where tilt is silent). Tilt rolls the mist and plays brass, as in Mist. Quick moves ring bells, the note set by whichever edge or corner of the phone is highest. Face down, moving makes the sound of wind. Hold a thumb on the screen and the phone's movement draws with its note; swiping another finger away from (or towards) a finger that's down moves that finger's note up (or down); more fingers resting still add their notes and draw with the same movement. Bells stay silent while any finger is down. Add `#debug` to see the readings.
+Mist dance: hold the phone flat and tap to start (that sets where tilt is silent). Tilt rolls the mist and plays brass, as in Mist. Quick moves ring bells, the note set by whichever edge or corner of the phone is highest. Face down, moving makes the sound of wind. Hold a thumb on the screen and the phone's movement draws with its note; swiping another finger up (or down) the screen moves all the notes up (or down) a step; more fingers resting still add their notes and draw with the same movement. Bells stay silent while any finger is down. Add `#debug` to see the readings.
 
 ## Files
 

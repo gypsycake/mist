@@ -935,7 +935,8 @@ checkStart();setTimeout(benchmark,300);
 //  - the thumb's note gets louder the faster the phone moves
 //  - while the thumb is down, a jab throws the thumb's note (as loud as it was, fading as it glides) instead of
 //    ringing a bell, and the thumb carries straight on with the next note up
-//  - with the thumb down, a swipe of another finger away from the thumb moves its note up, towards it down;
+//  - with any finger down, a swipe of another finger away from the nearest one moves that finger's note up,
+//    towards it down;
 //    other fingers held fairly still play their own notes, as extra fingers do in Mist, and draw with the
 //    phone's movement exactly as the thumb does (starting from where each finger rests), even after the thumb lifts
 //  - a thumb held on the screen: the phone's movement steers a virtual finger that draws mist and plays
@@ -950,7 +951,7 @@ let ax=0,ay=0,az=0,mag=0,rot=0,motionEvents=0,grav=null;
 let spd=0; // how fast the phone is moving, 0..1 (smoothed)
 // --- start screen ---
 const st=document.createElement('div');
-st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up. Swipe another finger away from your thumb for a higher note, or towards it for a lower one. Rest more fingers still to add their notes.</small>';
+st.innerHTML='<b>Hold the phone flat, with the screen pointing at the ceiling or sky</b><span>Then tap to start</span><small>That sets where tilt is silent. Then dance. Quick moves ring bells: the note comes from whichever edge or corner of the phone is highest, and matches that edge\u2019s brass note. Tilt rolls the mist and plays brass. Turn the screen face down and move for the sound of wind. Hold your thumb on the screen to draw with your movement. With your thumb down, a hard flick throws its note and carries on with the next one up. Swipe another finger away from a finger that\u2019s down for a higher note, or towards it for a lower one. Rest more fingers still to add their notes.</small>';
 st.style.cssText='position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:22px;padding:calc(48px + env(safe-area-inset-top)) 28px 32px;text-align:center;color:#dfe6f7;font:300 18px/1.4 system-ui,-apple-system,sans-serif;transition:opacity .8s;cursor:pointer';
 document.body.appendChild(st);
 const css=document.createElement('style');
@@ -1080,8 +1081,8 @@ function takeSlot(n){ // the note in slot n (0 = the low drone note, then Mist's
   const rb=root.busy;root.busy=true;const tmp=[];for(let s=1;s<n;s++)if(!used.has(s)){used.add(s);tmp.push(s)}
   const v=takeVoice();tmp.forEach(s=>used.delete(s));root.busy=rb;return v;
 }
-function stepThumb(dir){
-  const th=touches.get(VID);if(!th||!th.voice)return;
+function stepNote(tid,dir){
+  const th=touches.get(tid);if(!th||!th.voice)return;
   for(let n=slotOf(th.voice)+dir;n>=0&&n<=maxSlot();n+=dir){ // skip notes that thrown notes are still playing
     const nv=takeSlot(n);if(nv){dropVoice(th.voice,true);th.voice=nv;th.ci=colourOf(nv);return}
   }
@@ -1092,7 +1093,8 @@ const SWIPE_PX=30,HOLD_MS=250;
 const others=new Map();
 cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!started)return;
-  if(thumb!==null){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
+  // any finger already down: this one is a swipe or another resting note; with none down it's the thumb
+  if(thumb!==null||[...others.values()].some(o=>o.held)){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
   thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;
   if(![...others.values()].some(o=>o.held))vx=vy=0; // fingers still drawing keep their movement
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
@@ -1115,9 +1117,15 @@ const lift=e=>{
   if(o){others.delete(e.pointerId);
     if(o.held){up(fake(o.px,o.py,'pointercancel','f'+e.pointerId));return}
     const mx=o.x-o.sx,my=o.y-o.sy;
-    if(Math.hypot(mx,my)>SWIPE_PX&&thumb!==null){
-      // away from the thumb (the swipe heads the same way as thumb-to-finger) = up; towards it = down
-      stepThumb(mx*(o.sx-tx)+my*(o.sy-ty)>0?1:-1);
+    if(Math.hypot(mx,my)>SWIPE_PX){
+      // the swipe changes the note of the finger it started nearest (the thumb or a resting finger):
+      // away from that finger (heading the same way as finger-to-swipe) = up; towards it = down
+      const cands=[];if(thumb!==null)cands.push([VID,tx,ty]);
+      for(const [id,q] of others)if(q.held)cands.push(['f'+id,q.x,q.y]);
+      if(cands.length){
+        const [tid,fx,fy]=cands.reduce((a,c)=>Math.hypot(c[1]-o.sx,c[2]-o.sy)<Math.hypot(a[1]-o.sx,a[2]-o.sy)?c:a);
+        stepNote(tid,mx*(o.sx-fx)+my*(o.sy-fy)>0?1:-1);
+      }
     }
     return}
   if(e.pointerId!==thumb)return;thumb=null;

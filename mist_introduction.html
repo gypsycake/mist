@@ -400,14 +400,12 @@ const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
 // ---- tilt: measured from how you hold the phone (the neutral pose slowly follows your grip) ----
 const TILT_RANGE=12,ROLL=.11;
 let tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
-// set on the start screen: the Tilt features tick box, and an optional calibrated silent angle
+// set on the start screen: the Tilt features tick box
 let tiltWanted=(()=>{try{return localStorage.getItem('mistTilt')==='1'}catch(_){return false}})();
-const tiltCal=(()=>{try{const c=JSON.parse(localStorage.getItem('mistTiltCal')||'null');return c&&isFinite(c.b)&&isFinite(c.g)?c:null}catch(_){return null}})();
-if(tiltCal){nB=tiltCal.b;nG=tiltCal.g}
 function onTilt(e){
   if(e.beta==null||e.gamma==null)return;tiltEvents++;
   if(nB===null){nB=e.beta;nG=e.gamma}
-  if(!tiltCal){nB+=(e.beta-nB)*.0008;nG+=(e.gamma-nG)*.0008} // calibrated: the silent angle stays put
+  nB+=(e.beta-nB)*.0008;nG+=(e.gamma-nG)*.0008;
   const r=Math.PI/180,n=x=>{const v=Math.sin(x)/Math.sin(TILT_RANGE*r),a=Math.abs(v);return a<.08?0:Math.sign(v)*Math.min(1,(a-.08)/.92)};
   const gx=n((e.gamma-nG)*r),gy=n((e.beta-nB)*r);
   const ang=((screen.orientation&&screen.orientation.angle)||window.orientation||0)*r;
@@ -422,7 +420,7 @@ function startTilt(){
   if(tiltAsked)return;tiltAsked=true;
   if(!tiltWanted){tiltState='off (not ticked on the start screen)';return}
   const D=window.DeviceOrientationEvent;if(!D){tiltState='not available';return}
-  const go=()=>{tiltState=tiltCal?'on (calibrated)':'on';addEventListener('deviceorientation',onTilt)};
+  const go=()=>{tiltState='on';addEventListener('deviceorientation',onTilt)};
   // listen whatever the permission answer is: some browsers say no but still send readings
   if(typeof D.requestPermission==='function')D.requestPermission().then(p=>{go();if(p!=='granted')tiltState='said '+p}).catch(()=>{go();tiltState='permission error'});
   else go();
@@ -1007,7 +1005,7 @@ const steps=[
   {txt:'Try singing while you draw',skip:()=>M.mic!=='on'||!M.flute,timeout:20,need:3,ok:()=>live().length>0},
   {txt:'To switch the flute off, sing while you draw a ^',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},
   {offer:'tilt',skip:()=>M.tilt,txt:'The next part uses tilting your phone.',yes:'Allow tilt',
-   on:'Tilt on. You can set a comfortable silent angle with Calibrate on the home screen.',fail:'This phone isn\u2019t sending tilt readings, so this part is skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.',
+   on:'Tilt on.',fail:'This phone isn\u2019t sending tilt readings, so this part is skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.',
    skipped:'Skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.'},
   {un:{tilt:true},txt:'Hold your phone comfortably, then tilt it well over to one side',skip:()=>!M.tilt,timeout:25,need:1,ok:()=>M.brass>.35,done:'Each side plays its own brass note, and tilting to a corner plays two together.'},
   {un:{drag:true,wobble:true,fling:true,tapRaise:true,breath:true,flute:true,tilt:true},extra:9,txt:'That\u2019s everything.<small>Play freely</small>',end:true}

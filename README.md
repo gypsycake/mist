@@ -42,6 +42,7 @@ Mist dance reacts only to how the phone moves: moving more brings up the drone a
 - `mist_introduction.html` – step-by-step introduction
 - `mist_together.html` – Mist together (multiplayer)
 - `mist_dance.html` – Mist dance (motion only)
+- `mist_dance_dev.html` – Mist dance, development version (tilt, movement bells, face-down drone, thumb drawing)
 - `mist_lite.html` – test page for the sound and visual quality levels
 - `soundtest.html` – sound test page
 

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Produced by gypsycake using Claude Opus 5.5, 30 December 2026 -->
+<!-- Produced by gypsycake using Claude Opus 5.5, 1 January 2027 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -957,10 +957,12 @@ window.__mist={enableMic,enableTilt,touches,ghosts,get W(){return W},get H(){ret
 #ask.on{opacity:1;pointer-events:auto}
 #ask button{white-space:nowrap;font:16px system-ui,sans-serif;color:#dfe6f7;background:rgba(20,24,34,.85);border:1px solid rgba(214,226,255,.35);border-radius:10px;min-height:46px;padding:0 18px;cursor:pointer}
 #ask button.yes{border-color:rgba(214,226,255,.7)}
+#demo{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;opacity:0;transition:opacity .6s}
 #ring{position:fixed;width:72px;height:72px;margin:-36px 0 0 -36px;border:1.5px solid rgba(214,226,255,.55);border-radius:50%;opacity:0;transition:opacity .45s;pointer-events:none}
 #ring.on{opacity:.8;animation:pulse 2.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{transform:scale(.85)}50%{transform:scale(1.1)}}
 </style>
+<canvas id="demo"></canvas>
 <div id="ring"></div>
 <div id="guide"></div>
 <div id="ask"><button class="yes" type="button"></button><button class="no" type="button">Skip</button></div>
@@ -982,28 +984,28 @@ const steps=[
   {txt:'tap here',pos:[.8,.16],...tapAt(.8,.16)},
   {txt:'tap here',pos:[.5,.5],...tapAt(.5,.5)},
   {txt:'tap here',pos:[.2,.84],...tapAt(.2,.84),done:'Taps ring softer towards the bottom left, and stronger towards the top right.'},
-  {un:{drag:true},txt:'Hold one finger down and draw back and forth along a short line',need:2,ok:()=>anyT(t=>t.ext>.06&&t.ext<.45&&t.spd>.03)},
-  {txt:'Make the line longer',need:1.5,ok:()=>anyT(t=>t.ext>.7),done:'A bigger line is louder.'},
-  {txt:'Now go back and forth slowly',need:3,ok:()=>anyT(t=>t.ext>.12&&t.spd>.01&&t.spd<.2)},
-  {txt:'Now faster',need:1.5,ok:()=>anyT(t=>t.spd>.45),done:'Can you hear the sound changing?'},
-  {un:{wobble:true},txt:'Hold one spot and gently rock your finger',need:1.2,ok:()=>anyT(t=>t.wobbling>.5),done:'That\u2019s vibrato.'},
-  {un:{fling:true},txt:'Draw quickly, then flick your finger off the screen',fling:true,done:'The note glides on and fades away.'},
-  {extra:2,txt:'Now use your other hand.<small>Keep one finger down and add a second</small>',need:1,ok:()=>live().length>=2,done:'Each finger plays its own note, in its own colour.'},
-  {txt:'Move both fingers in different ways',need:2.5,ok:()=>live().filter(t=>t.ext>.2).length>=2,done:'Each note follows its own finger, and they always harmonise.'},
-  {txt:'Try three fingers at once',need:1.5,ok:()=>live().length>=3},
-  {extra:9,txt:'Add more fingers \u2013 up to ten notes',need:1.5,ok:()=>live().length>=4,done:'Each new finger adds a higher note.'},
+  {un:{drag:true},txt:'Hold one finger down and draw back and forth along a short line, like this\u2026',demo:'short',need:2,ok:()=>anyT(t=>t.ext>.06&&t.ext<.45&&t.spd>.03)},
+  {txt:'Make the line longer, like this\u2026',demo:'long',need:1.5,ok:()=>anyT(t=>t.ext>.7),done:'A bigger line is louder.'},
+  {txt:'Now go back and forth slowly, like this\u2026',demo:'slow',need:3,ok:()=>anyT(t=>t.ext>.12&&t.spd>.01&&t.spd<.2)},
+  {txt:'Now faster, like this\u2026',demo:'fast',need:1.5,ok:()=>anyT(t=>t.spd>.45),done:'Can you hear the sound changing?'},
+  {un:{wobble:true},txt:'Hold one spot and gently rock your finger, like this\u2026',demo:'rock',need:1.2,ok:()=>anyT(t=>t.wobbling>.5),done:'That\u2019s vibrato.'},
+  {un:{fling:true},txt:'Draw quickly, then flick your finger off the screen, like this\u2026',demo:'flick',fling:true,done:'The note glides on and fades away.'},
+  {extra:2,txt:'Now use your other hand.<small>Keep one finger down and add a second, like this\u2026</small>',demo:'two',need:1,ok:()=>live().length>=2,done:'Each finger plays its own note, in its own colour.'},
+  {txt:'Move both fingers in different ways, like this\u2026',demo:'both',need:2.5,ok:()=>live().filter(t=>t.ext>.2).length>=2,done:'Each note follows its own finger, and they always harmonise.'},
+  {txt:'Try three fingers at once, like this\u2026',demo:'three',need:1.5,ok:()=>live().length>=3},
+  {extra:9,txt:'Add more fingers \u2013 up to ten notes, like this\u2026',demo:'more',need:1.5,ok:()=>live().length>=4,done:'Each new finger adds a higher note.'},
   // tapping higher notes: fingers held still on one hand raise the note the other hand taps
   {txt:'Lift all your fingers, then tap anywhere',tapAny:0},
-  {un:{tapRaise:true},txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand</small>',tapAny:1},
-  {txt:'Now rest two fingers still,<small>and tap again</small>',tapAny:2,done:'Hear the notes rising? Each finger you hold down raises the note you tap.'},
+  {un:{tapRaise:true},txt:'Now rest one finger of your other hand still on the screen,<small>and tap again with your first hand, like this\u2026</small>',demo:'rest1',tapAny:1},
+  {txt:'Now rest two fingers still,<small>and tap again, like this\u2026</small>',demo:'rest2',tapAny:2,done:'Hear the notes rising? Each finger you hold down raises the note you tap.'},
   // breath, voice and tilt: if the tick box on the start screen wasn't ticked, offer to switch it on here or skip
   {offer:'mic',skip:()=>M.mic==='on',txt:'The next part uses the microphone.<small>Nothing is recorded or sent: Mist only listens on your phone</small>',yes:'Allow microphone',
    on:'Microphone on.',fail:'The microphone wasn\u2019t allowed, so this part is skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.',
    skipped:'Skipped. You can tick Mic features on the home screen any time, and do the intro again to try it.'},
   {un:{breath:true},txt:'Make a soft \u201cshhh\u201d sound<small>then a louder one</small>',skip:()=>M.mic!=='on',need:.8,ok:()=>M.blow>.3,done:'A \u201cshhh\u201d brings mist up from the bottom and makes the wind. Softly for a wisp, louder for a rush.'},
-  {un:{flute:true},txt:'Sing a note, and while you sing, draw a V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
+  {un:{flute:true},txt:'Sing a note, and while you sing, draw a V, like this\u2026',demo:'V',skip:()=>M.mic!=='on',timeout:30,ok:()=>M.flute,need:.01,doneDelay:4,done:'The flute follows your voice, and your finger notes move into the key you sing.'},
   {txt:'Try singing while you draw',skip:()=>M.mic!=='on'||!M.flute,timeout:20,need:3,ok:()=>live().length>0},
-  {txt:'To switch the flute off, sing while you draw a ^',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},
+  {txt:'To switch the flute off, sing while you draw a ^, like this\u2026',demo:'A',skip:()=>M.mic!=='on'||!M.flute,timeout:30,ok:()=>!M.flute,need:.01,doneDelay:2.2,done:'Singing does nothing now, until you draw a V again. Your notes stay in the last key you sang.'},
   {offer:'tilt',skip:()=>M.tilt,txt:'The next part uses tilting your phone.',yes:'Allow tilt',
    on:'Tilt on.',fail:'This phone isn\u2019t sending tilt readings, so this part is skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.',
    skipped:'Skipped. You can tick Tilt features on the home screen any time, and do the intro again to try it.'},
@@ -1031,7 +1033,7 @@ function next(){
   ASK.classList.remove('on');
   if(s.offer){YES.textContent=s.yes;setTimeout(()=>{if(steps[i]===s&&phase==='show')ASK.classList.add('on')},450)}
   if(s.tap)setTimeout(()=>{RING.style.left=(s.tap[0]*100)+'%';RING.style.top=(s.tap[1]*100)+'%';RING.classList.add('on')},450);
-  phase='show';
+  phase='show';demoStart=performance.now();demoCy=demoY=Math.abs(lastTouchY/innerHeight-.56)<.2?(lastTouchY>.56*innerHeight?.38:.76):.56;
   if(s.end){setTimeout(()=>{G.classList.remove('on');phase='over'},4500)}
 }
 function complete(){
@@ -1074,6 +1076,54 @@ window.__tut=(now,dt)=>{
   acc=s.ok()?acc+dt:Math.max(0,acc-dt*.5);
   if(acc>=s.need)complete();
 };
+// ---- demonstrations: a soft glowing finger shows the movement on a loop (silent), and fades back while
+// the player is touching the screen ----
+const DC=document.getElementById('demo'),dx=DC.getContext('2d');let demoStart=0;const trail=[];
+function dsize(){const r=Math.min(devicePixelRatio||1,2);DC.width=innerWidth*r;DC.height=innerHeight*r;dx.setTransform(r,0,0,r,0,0)}
+dsize();addEventListener('resize',dsize);
+const S=Math.sin,PI=Math.PI,cyc=(t,p)=>(t%p)/p;
+// each returns the fingers shown at time t (seconds): [x, y, visible 0..1] as shares of the screen
+const DEMOS={
+  short:t=>[[.5+.09*S(2*PI*t/1.1),.56,1]],
+  long:t=>[[.5+.34*S(2*PI*t/1.6),.56,1]],
+  slow:t=>[[.5+.22*S(2*PI*t/3.2),.56,1]],
+  fast:t=>[[.5+.22*S(2*PI*t/.45),.56,1]],
+  rock:t=>[[.5+.012*S(2*PI*t*4.5),.56-.008*S(2*PI*t*4.5),1]],
+  flick:t=>{const u=cyc(t,2.2);if(u<.55){const v=u/.55;return [[.25+.2*v*v,.72-.14*v*v,1]]}
+    const v=(u-.55)/.45,x=.45+.9*v,y=.58-.55*v;return [[x,y,Math.max(0,1-v*1.8)]]},
+  two:t=>{const u=cyc(t,2.6);return [[.3,.62,1],[.7,.45,u<.35?0:Math.min(1,(u-.35)*6)]]},
+  both:t=>[[.3+.12*S(2*PI*t/1.2),.64,1],[.68+.08*S(2*PI*t/2),.42+.12*Math.cos(2*PI*t/2),1]],
+  three:t=>[[.25,.62,1],[.5,.46,1],[.75,.6,1]],
+  more:t=>{const u=cyc(t,3.5);return [[.2,.62],[.38,.5],[.55,.45],[.72,.5],[.85,.62]].map(([x,y],k)=>[x,y,Math.min(1,Math.max(0,(u-k*.15)*8))])},
+  rest1:t=>{const u=cyc(t,1.3);return [[.28,.64,1],[.7,.42,u<.18?1:0]]},
+  rest2:t=>{const u=cyc(t,1.3);return [[.22,.64,1],[.38,.7,1],[.72,.42,u<.18?1:0]]},
+  V:t=>{const u=cyc(t,2),v=Math.min(1,u/.75);const x=.32+.36*v,y=v<.5?.42+.3*(v/.5):.72-.3*((v-.5)/.5);return [[x,y,u<.75?1:Math.max(0,1-(u-.75)*6)]]},
+  A:t=>{const u=cyc(t,2),v=Math.min(1,u/.75);const x=.32+.36*v,y=v<.5?.72-.3*(v/.5):.42+.3*((v-.5)/.5);return [[x,y,u<.75?1:Math.max(0,1-(u-.75)*6)]]}
+};
+let wasTouching=false,lastTouchY=0,demoCy=.56,demoY=.56;
+for(const ev of ['pointerdown','pointermove'])addEventListener(ev,e=>{lastTouchY=e.clientY},true);
+function demoFrame(now){
+  requestAnimationFrame(demoFrame);
+  const s=steps[i],fn=s&&phase==='show'&&s.demo?DEMOS[s.demo]:null;
+  const touching=M.touches.size>0;
+  DC.style.opacity=fn?(touching?0:1):0;
+  const W=innerWidth,H=innerHeight;dx.clearRect(0,0,W,H);if(!fn){trail.length=0;wasTouching=false;return}
+  // each time the demonstration comes back after the player has tried it, it moves to the other half of the
+  // screen from where they were drawing (above or below), so it never sits under their finger
+  if(touching){wasTouching=true;return}
+  if(wasTouching){wasTouching=false;demoCy=lastTouchY>.56*H?.38:.76;demoStart=now;trail.length=0}
+  demoY+=(demoCy-demoY)*.15;
+  const t=(now-demoStart)/1000,pts=fn(t).map(([x,y,v])=>[.5+(x-.5)*.92,demoY+(y-.56)*.8,v]);
+  trail.push({t:now,pts});while(trail.length&&now-trail[0].t>900)trail.shift();
+  dx.globalCompositeOperation='lighter';
+  for(const fr of trail){const age=(now-fr.t)/900;
+    fr.pts.forEach(([x,y,vis],k)=>{if(vis<=0)return;const a=(1-age)*vis,last=fr===trail[trail.length-1],r=last?22:9*(1-age)+5;
+      const g=dx.createRadialGradient(x*W,y*H,0,x*W,y*H,r);g.addColorStop(0,`rgba(225,232,255,${last?.55*vis:.09*a})`);g.addColorStop(1,'rgba(225,232,255,0)');
+      dx.fillStyle=g;dx.beginPath();dx.arc(x*W,y*H,r,0,6.283);dx.fill();
+      if(last){dx.strokeStyle=`rgba(225,232,255,${.45*vis})`;dx.lineWidth=1.5;dx.beginPath();dx.arc(x*W,y*H,17,0,6.283);dx.stroke()}});
+  }
+}
+requestAnimationFrame(demoFrame);
 setTimeout(next,600);
 }
 </script>

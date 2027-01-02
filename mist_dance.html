@@ -397,7 +397,7 @@ const NOTE_NAMES=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const noteName=m=>NOTE_NAMES[((m%12)+12)%12]+(Math.floor(m/12)-1);
 // ---- tilt: measured from how you hold the phone (the neutral pose slowly follows your grip) ----
 const TILT_RANGE=12,ROLL=.11;
-let faceDn=0,tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
+let choosing=false,faceDn=0,tiltX=0,tiltY=0,brX=0,brY=0,brassW=[0,0,0,0],nB=null,nG=null,tiltAsked=false,tiltState='not asked',tiltEvents=0;
 // set on the start screen: the Tilt features tick box
 const tiltWanted=true; // Mist dance (dev): tilt is always on
 function onTilt(e){
@@ -413,7 +413,7 @@ function onTilt(e){
   const nb2=x=>{const d=Math.abs(x)/r;return Math.sign(x)*Math.min(1,Math.max(0,(d-BRASS_FROM)/(BRASS_FULL-BRASS_FROM)))};
   const bx=nb2((e.gamma-nG)*r),by=nb2((e.beta-nB)*r);
   brX=bx*Math.cos(ang)+by*Math.sin(ang);brY=-bx*Math.sin(ang)+by*Math.cos(ang);
-  const up=1-faceDn;tiltX*=up;tiltY*=up;brX*=up;brY*=up; // face down: the drone instead of rolling and brass
+  const up=choosing?0:1-faceDn;tiltX*=up;tiltY*=up;brX*=up;brY*=up; // face down: the drone instead of rolling and brass
 }
 function startTilt(){
   if(tiltAsked)return;tiltAsked=true;
@@ -971,12 +971,13 @@ function onMotion(e){
   wasMoving=mag>STILL;
   const r=e.rotationRate;rot=r?Math.hypot(r.alpha||0,r.beta||0,r.gamma||0):0;
   // no bells while any finger is on the screen (the thumb, or fingers still resting after it lifts)
-  if(thumb===null&&!others.size){if(!circleTick())bellTick()}
+  if(!choosing&&thumb===null&&!others.size){if(!circleTick())bellTick()}
 }
 st.addEventListener('click',()=>{
   if(started)return;started=true;
   initAudio();unlockAudio();startTilt();goFull();
   st.style.opacity=0;st.style.pointerEvents='none';setTimeout(()=>st.remove(),900);
+  showMenu();
   const go=()=>{addEventListener('devicemotion',onMotion);setTimeout(()=>{if(!motionEvents)dmsg.textContent='This phone isn\u2019t sending movement readings, so only tilt will work.'},2500)};
   const D=window.DeviceMotionEvent;
   if(!D){dmsg.textContent='This browser has no movement sensor access.';return}
@@ -1191,7 +1192,7 @@ cv.addEventListener('pointerdown',e=>{
   e.preventDefault();if(!started)return;
   // any finger already down: this one is a swipe or another resting note; with none down it's the thumb
   if(thumb!==null||[...others.values()].some(o=>o.held)){others.set(e.pointerId,{sx:e.clientX,sy:e.clientY,x:e.clientX,y:e.clientY,t0:performance.now(),held:false,swipe:false});return}
-  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;
+  thumb=e.pointerId;thumbT=performance.now();px=tx=e.clientX;py=ty=e.clientY;thumbPath=[[tx,ty]];
   if(![...others.values()].some(o=>o.held))vx=vy=0; // fingers still drawing keep their movement
   // a bell that was ringing stops growing; new ones wait until the thumb lifts
   if(burst){const b=burst;burst=null;const n=ac.currentTime;b.g.gain.setTargetAtTime(0,n,.4);b.os.forEach(o=>{try{o.stop(n+2.5)}catch(_){}});setTimeout(()=>live.delete(b),2600)}
@@ -1199,7 +1200,7 @@ cv.addEventListener('pointerdown',e=>{
   const vt=touches.get(VID);if(vt)vt.dance=true; // its loudness comes from movement speed only
 });
 cv.addEventListener('pointermove',e=>{
-  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;return}
+  if(e.pointerId===thumb){tx=e.clientX;ty=e.clientY;thumbPath.push([tx,ty]);return}
   const o=others.get(e.pointerId);if(!o)return;o.x=e.clientX;o.y=e.clientY;
   if(!o.held&&Math.hypot(o.x-o.sx,o.y-o.sy)>SWIPE_PX)o.swipe=true;
 });
@@ -1219,7 +1220,47 @@ const lift=e=>{
   if(e.pointerId!==thumb)return;thumb=null;
   // a quick touch is not a tap bell here, just a short line
   up(fake(px,py,performance.now()-thumbT<TAP_MS?'pointercancel':'pointerup'));
+  // an L drawn with one finger, nothing else on the screen: listen to the song and change key
+  if(!others.size&&!choosing){const c=isL(thumbPath);if(c)listenMidPlay(c)}
 };
+// --- the L: a stroke down, then a stroke to the right, with the finger itself (not the phone's movement) ---
+let thumbPath=[];
+function isL(p){
+  if(p.length<6)return null;
+  let ci=0,best=-1e9;p.forEach(([x,y],i)=>{if(y-x>best){best=y-x;ci=i}}); // the corner: furthest down and left
+  const [sx,sy]=p[0],[cx,cy]=p[ci],[ex,ey]=p[p.length-1],m=Math.min(innerWidth,innerHeight);
+  const down=cy-sy,across=ex-cx;
+  if(down<.15*m||across<.12*m)return null;                          // both strokes long enough
+  if(Math.abs(cx-sx)>.45*down||Math.abs(ey-cy)>.45*across)return null; // fairly straight down, then fairly straight across
+  return [cx,cy];
+}
+// --- listening mid-play: white fills the screen from the L's corner and pulses while it listens, then shrinks
+// away and the new key's name shows and fades ---
+const wcss=document.createElement('style');
+wcss.textContent=`#lwipe{position:fixed;z-index:19;border-radius:50%;background:#fff;pointer-events:none;width:0;height:0;transform:translate(-50%,-50%);transition:width .9s ease-out,height .9s ease-out,opacity .9s}
+#lwipe.pulse{animation:lpulse 1.6s ease-in-out infinite}
+@keyframes lpulse{50%{opacity:.82}}
+#lname{position:fixed;left:0;right:0;top:50%;transform:translateY(-50%);z-index:19;text-align:center;color:#dfe6f7;font:200 clamp(30px,9vw,46px)/1.2 system-ui,-apple-system,sans-serif;text-shadow:0 0 24px rgba(200,215,255,.5);pointer-events:none;transition:opacity 1.6s;padding:0 20px}
+#lname small{display:block;font-size:15px;opacity:.6;margin-top:10px}`;
+document.head.appendChild(wcss);
+async function listenMidPlay([x,y]){
+  choosing=true; // no bells, brass or rolling while listening
+  const mv=master?master.gain.value:1;if(master)master.gain.setTargetAtTime(0,ac.currentTime,.12); // quiet, so only the song is heard
+  const w=document.createElement('div');w.id='lwipe';w.style.left=x+'px';w.style.top=y+'px';document.body.appendChild(w);
+  const full=2.3*Math.hypot(innerWidth,innerHeight)+'px';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>{w.style.width=w.style.height=full}));
+  setTimeout(()=>w.classList.add('pulse'),900);
+  const res=await hearKey(10);
+  w.classList.remove('pulse');w.style.width=w.style.height='0px';w.style.opacity='0';setTimeout(()=>w.remove(),950);
+  let msg;
+  if(res.error)msg=`<small>${res.error}</small>`;
+  else{const r=heardR(res);applyKey(r,res.s);msg='Dance in '+keyName(Math.round(r),res.s)+
+    (Math.abs(r-Math.round(r))>=.05?`<small>tuned ${Math.round(Math.abs(r-Math.round(r))*100)} cents ${r>Math.round(r)?'above':'below'} standard pitch, to match the song</small>`:'')}
+  if(master)master.gain.setTargetAtTime(mv,ac.currentTime,.3);
+  choosing=false;
+  setTimeout(()=>{const n=document.createElement('div');n.id='lname';n.innerHTML=msg;document.body.appendChild(n);
+    setTimeout(()=>n.style.opacity='0',2200);setTimeout(()=>n.remove(),4000)},700);
+}
 cv.addEventListener('pointerup',lift);cv.addEventListener('pointercancel',lift);
 let lastF=performance.now();
 function tick(now){
@@ -1255,7 +1296,219 @@ function tick(now){
   if(DEBUG)ddbg.textContent=`movement readings ${motionEvents}\nacceleration ${mag.toFixed(1)} m/s\u00b2\nspeed ${spd.toFixed(2)}\nface down ${faceDn.toFixed(2)}\nhighest ${PLACES[place]}\nbell ${burst?'ringing':'-'}  (${live.size} sounding)\nthumb ${thumb!==null?'down':'-'}`;
 }
 requestAnimationFrame(tick);
-window.__dance={get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
+// ===== hearing the key of a song through the microphone ===============================================
+// Listens for `secs` seconds on the phone only (nothing is recorded or sent), measures how much of each of the
+// 12 notes sounds (all octaves together) and how far the song's tuning sits from standard piano pitch, then
+// matches that against every scale on every root: the root counts most, then the fifth, then the other notes.
+// Resolves to {s, root, tune} (tune in semitones), or {error}.
+const rOfN=n=>9+(((n-9+6)%12+12)%12-6); // a note (0 = C ... 11 = B) as a slider position (9 + semitones from A)
+function keyName(r,si){const n=((Math.round(r)%12)+12)%12,c=Math.round((r-Math.round(r))*100),nm=SCALES[si][0];
+  return NOTE_NAMES_K[n]+(SCALES[si][4]==='harmonium'&&!c?` (${HARMONIUM[n]})`:'')+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')+' '+(si<4?nm.toLowerCase():nm)}
+async function hearKey(secs,onLeft){
+  if(!ac)return {error:'no sound'};
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(_){return {error:'The microphone wasn\u2019t allowed, so I can\u2019t listen.'}}
+  if(ac.state!=='running')ac.resume();
+  const src=ac.createMediaStreamSource(stream),an=ac.createAnalyser();an.fftSize=16384;an.smoothingTimeConstant=0;src.connect(an);
+  const db=new Float32Array(an.frequencyBinCount),sr=ac.sampleRate,N=an.fftSize,peaks=[];
+  const lo=Math.floor(60*N/sr),hi=Math.ceil(2000*N/sr),t0=performance.now();
+  await new Promise(done=>{
+    const tick=()=>{
+      const left=secs-(performance.now()-t0)/1000;
+      if(left<=0){done();return}
+      if(onLeft)onLeft(left);
+      an.getFloatFrequencyData(db);let top=-200;for(let i=lo;i<hi;i++)if(db[i]>top)top=db[i];
+      const fr=[];
+      for(let i=lo+1;i<hi-1;i++){const b=db[i];if(b>db[i-1]&&b>=db[i+1]&&b>top-45&&b>-95){
+        const a=db[i-1],c=db[i+1],d=.5*(a-c)/(a-2*b+c||1e-9); // the peak's exact frequency, between bins
+        fr.push([(i+d)*sr/N,Math.pow(10,b/20)])}}
+      fr.sort((x,y)=>y[1]-x[1]);for(const p of fr.slice(0,24))peaks.push(p);
+      setTimeout(tick,100);
+    };tick();
+  });
+  stream.getTracks().forEach(t=>t.stop());try{src.disconnect()}catch(_){}
+  if(peaks.length<50)return {error:'I couldn\u2019t hear enough music. Try turning it up.'};
+  // the song's tuning: a weighted average of how sharp or flat each peak is, taken round a circle so +49 and
+  // \u221249 cents count as near each other
+  let sx=0,sy=0;const mids=peaks.map(([f,w])=>[69+12*Math.log2(f/440),Math.pow(w,.6)]);
+  for(const [m,w] of mids){const fr=m-Math.round(m);sx+=w*Math.cos(2*Math.PI*fr);sy+=w*Math.sin(2*Math.PI*fr)}
+  const tune=Math.atan2(sy,sx)/(2*Math.PI);
+  const chroma=Array(12).fill(0);for(const [m,w] of mids)chroma[((Math.round(m-tune)%12)+12)%12]+=w;
+  const corr=(x,y)=>{const mx=x.reduce((a,b)=>a+b)/12,my=y.reduce((a,b)=>a+b)/12;let n=0,dx=0,dy=0;
+    for(let i=0;i<12;i++){n+=(x[i]-mx)*(y[i]-my);dx+=(x[i]-mx)**2;dy+=(y[i]-my)**2}return n/Math.sqrt(dx*dy||1e-9)};
+  let best=null;
+  SCALES.forEach(([nm,sc],s)=>{for(let root=0;root<12;root++){const T=Array(12).fill(0);for(const d of sc)T[(root+d)%12]=1;T[root]+=1.2;if(sc.includes(7))T[(root+7)%12]+=.6;
+    const score=corr(chroma,T);if(!best||score>best.score)best={s,root,score}}});
+  return {s:best.s,root:best.root,tune};
+}
+// the slider position for a heard key, tuned to the song
+const heardR=x=>{let v=rOfN(x.root)+x.tune;if(v>14.5)v-=12;if(v<2.5)v+=12;return Math.round(v*200)/200};
+// ===== choosing the key: a root note and a scale, after the calibration tap ===========================
+// Every note in Mist dance is written in A major pentatonic (A B C# E F#). A choice moves them all: the root
+// to the chosen note (staying within a few semitones of A, so nothing goes much higher or lower), and each
+// note to the matching note of the chosen scale. Five-note scales swap note for note; seven-note scales keep
+// the same shape (root, 2nd, 3rd, 5th, 6th) for the brass, bells and drone, and the runs of consecutive notes
+// (the fingers' notes and the circling bells) step through every note of the scale.
+const NOTE_NAMES_K=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+// [name, scale, the root notes the slider clicks onto, the root it starts on, how roots are named]
+//  - Western scales: the 12 piano notes, starting on A (Mist's usual sound)
+//  - Hirajoshi: a koto tuning that can be moved to any pitch; D is a common starting note in Western use
+//  - Ambassel: tuned by ear to the singer's range, not to fixed notes, so the slider doesn't click; it starts
+//    on C, the note it is usually written from
+//  - Bhairav: Sa (the tonic) is chosen to suit the voice, usually on a harmonium key; C# (kali 1) is the most
+//    common choice, and keys are named as on a harmonium (safed = white, kali = black)
+//  - Hijaz: usually on D; G, C and A are the other common starting notes
+const SCALES=[
+  ['Major pentatonic',[0,2,4,7,9],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Major',[0,2,4,5,7,9,11],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Minor',[0,2,3,5,7,8,10],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Minor pentatonic',[0,3,5,7,10],[0,1,2,3,4,5,6,7,8,9,10,11],9],
+  ['Hirajoshi (Japan)',[0,2,3,7,8],[0,1,2,3,4,5,6,7,8,9,10,11],2],
+  ['Ambassel (Ethiopia)',[0,1,5,7,8],[],0],
+  ['Bhairav (India)',[0,1,4,5,7,8,11],[0,1,2,3,4,5,6,7,8,9,10,11],1,'harmonium'],
+  ['Hijaz (Middle East)',[0,1,4,5,7,8,10],[2,7,0,9],2]
+];
+const HARMONIUM=['safed 1','kali 1','safed 2','kali 2','safed 3','safed 4','kali 3','safed 5','kali 4','safed 6','kali 5','safed 7'];
+const PENT=[0,2,4,7,9];
+let keyRoot=9,keyScale=0; // keyRoot: the slider position (9 = A)
+function applyKey(r,si){
+  // r is the slider position: 9 + semitones from A, from 2.5 (D# −50 cents, lowest) to 14.5 (D +50 cents, highest)
+  const sc=SCALES[si][1],L=sc.length,shift=r-9,base=45+shift; // 45 = A2, the low drone note
+  const near=iv=>{let b=sc[0],bd=99;for(const d of sc){const x=Math.abs(d-iv);if(x<bd){bd=x;b=d}}return b}; // ties go to the lower
+  const midiOf=f=>69+12*Math.log2(f/440),fOf=m=>440*Math.pow(2,(m-69)/12);
+  // one note: keeps its octave and any slight detune, moves to the matching note of the scale
+  const map=f=>{const m=midiOf(f),n=Math.round(m),dev=m-n,k=n-45,oct=Math.floor(k/12),iv=((k%12)+12)%12,pi=PENT.indexOf(iv);
+    const ni=L===5&&pi>=0?sc[pi]:near(iv);return fOf(base+12*oct+ni+dev)};
+  const degOf=f=>{const m=Math.round(midiOf(f)-base),oct=Math.floor(m/12),iv=((m%12)+12)%12;return oct*L+Math.max(0,sc.indexOf(iv))};
+  const gen=d=>fOf(base+12*Math.floor(d/L)+sc[((d%L)+L)%L]);
+  // a run of consecutive notes: the first one moves, the rest follow through the scale
+  const run=arr=>{const d0=degOf(map(arr[0]));return arr.map((_,k)=>gen(d0+k))};
+  const A0=ORIG;
+  // the low drone note's sound (every quality level), the brass, the bells
+  LEVELS.forEach((lv,li)=>{lv.root.forEach((p,k)=>p[0]=map(A0.root[li][k]));lv.rootSpread.forEach((p,k)=>p[0]=map(A0.spread[li][k]))});
+  BRASS.forEach((b,k)=>b[1]=map(A0.brass[k]));
+  PLACE_F.forEach((p,k)=>p[0]=map(A0.place[k]));
+  run(A0.tones).forEach((f,k)=>TONES[k]=f);
+  for(const pl of ['xz','yz'])run(A0.circ[pl]).forEach((f,k)=>CIRCLE_SETS[pl][k][0]=f);
+  if(root){root.f=root.fc=map(110)}
+  brassOff(); // rebuilt in the new key the next time you tilt
+  keyRoot=r;keyScale=si;
+}
+const ORIG={root:LEVELS.map(l=>l.root.map(p=>p[0])),spread:LEVELS.map(l=>l.rootSpread.map(p=>p[0])),brass:BRASS.map(b=>b[1]),
+  place:PLACE_F.map(p=>p[0]),tones:TONES.slice(),circ:{xz:CIRCLE_SETS.xz.map(p=>p[0]),yz:CIRCLE_SETS.yz.map(p=>p[0])}};
+const kcss=document.createElement('style');
+kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;display:flex;flex-direction:column;justify-content:space-between;padding:calc(52px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
+#keys .back{position:absolute;z-index:2;left:calc(8px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top));min-height:40px;padding:0 12px;border:0;background:none;opacity:.7;font-size:16px}
+#keys h3{margin:0 0 8px;font-weight:300;font-size:14px;opacity:.6;text-align:center}
+#keys .modes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+#keys button{font:inherit;color:inherit;background:rgba(214,226,255,.05);border:1px solid rgba(214,226,255,.25);border-radius:9px;min-height:46px;padding:4px;cursor:pointer}
+#keys .rootval{text-align:center;font-size:clamp(22px,6vw,28px);font-weight:200;margin:2px 0 6px}
+#keys .track{position:relative;padding:0 0 26px}
+#keys input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:46px;margin:0;background:transparent;cursor:pointer}
+#keys input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(214,226,255,.25)}
+#keys input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:rgba(214,226,255,.25)}
+#keys input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:30px;height:30px;margin-top:-12px;border-radius:50%;background:#dfe6f7;box-shadow:0 0 16px rgba(200,215,255,.6)}
+#keys input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radius:50%;background:#dfe6f7}
+#keys .ticks{position:absolute;left:15px;right:15px;bottom:0;height:22px;pointer-events:none}
+#keys .dashes{position:absolute;left:15px;right:15px;top:17px;height:12px;pointer-events:none}
+#keys .dashes i{position:absolute;width:2px;height:12px;margin-left:-1px;background:rgba(214,226,255,.45);border-radius:1px}
+#keys .listen{margin-top:8px;padding:0 16px}
+#keys .heard{font-size:14px;max-width:24em;min-height:1em}
+#keys .heard button{min-height:36px;margin:4px 2px 0;font-size:14px}
+#keys .heard span{opacity:.6}
+#keys .ticks span{position:absolute;transform:translateX(-50%);font-size:12px;opacity:.35}
+#keys .ticks span.snap{opacity:.8}
+#keys .ticks span.on{opacity:1;color:#fff}
+#keys button.on{background:rgba(214,226,255,.2);border-color:rgba(214,226,255,.85)}
+#keys .mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;gap:10px}
+#keys .mid b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.4)}
+#keys .mid span{opacity:.65}`;
+document.head.appendChild(kcss);
+// ===== the menu after the calibration tap: play straight away, listen for the key, or choose it ==========
+const mcss=document.createElement('style');
+mcss.textContent=`#menu{position:fixed;inset:0;z-index:21;background:#000;display:grid;grid-template-rows:1fr 1fr 1fr;color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
+#menu button{font:inherit;color:inherit;background:none;border:0;border-top:1px solid rgba(214,226,255,.12);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 24px;cursor:pointer;text-align:center}
+#menu button:first-child{border-top:0}
+#menu button:active{background:rgba(214,226,255,.06)}
+#menu b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.35)}
+#menu span{font-size:15px;opacity:.6}`;
+document.head.appendChild(mcss);
+function showMenu(){
+  choosing=true;
+  const m=document.createElement('div');m.id='menu';
+  m.innerHTML=`<button data-m="play" type="button"><b>Play</b></button>
+<button data-m="listen" type="button"><b>Listen for key</b><span>(if you are singing or have music playing)</span></button>
+<button data-m="keys" type="button"><b>Choose key</b></button>`;
+  document.body.appendChild(m);
+  const close=()=>{m.style.opacity=0;m.style.pointerEvents='none';setTimeout(()=>m.remove(),650)};
+  m.addEventListener('click',e=>{
+    const b=e.target.closest('[data-m]');if(!b)return;
+    if(b.dataset.m==='play'){applyKey(9,0);close();choosing=false}                 // the default key, A major pentatonic
+    else if(b.dataset.m==='listen'){close();listenMidPlay([innerWidth/2,innerHeight/2])} // as drawing an L does in the game
+    else{m.remove();showKeys()}
+  });
+}
+function showKeys(){
+  // a note (0 = C ... 11 = B) as a slider position: 9 + its semitones from A, kept within -6 to +5, so the
+  // slider runs from D# (lowest) to D (highest) with no jump in pitch
+  const rOf=rOfN;
+  choosing=true;let r=keyRoot,si=keyScale;
+  const k=document.createElement('div');k.id='keys';
+  k.innerHTML=`<button class="back" type="button" aria-label="Back">\u2039 Back</button><div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>
+<div class="mid"><b>Tap here to start</b><span class="sel"></span></div>
+<div><h3>Root note</h3><div class="rootval"></div>
+<div class="track"><div class="dashes">${NOTE_NAMES_K.map((n,i)=>`<i style="left:${(rOf(i)-2.5)/12*100}%"></i>`).join('')}</div><input type="range" min="2.5" max="14.5" step="0.005" aria-label="Root note, lowest on the left: tap for the nearest note, drag for any pitch"><div class="ticks">${NOTE_NAMES_K.map((n,i)=>`<span data-t="${i}" style="left:${(rOf(i)-2.5)/12*100}%">${n}</span>`).join('')}</div></div></div>`;
+  document.body.appendChild(k);
+  const sl=k.querySelector('input[type=range]'),rv=k.querySelector('.rootval'),lb=k.querySelector('.listen'),heard=k.querySelector('.heard');
+  const nameOf=v=>{const n=((Math.round(v)%12)+12)%12,c=Math.round((v-Math.round(v))*100);
+    return NOTE_NAMES_K[n]+(SCALES[si][4]==='harmonium'&&!c?` (${HARMONIUM[n]})`:'')+(c?` ${c>0?'+':'\u2212'}${Math.abs(c)} cents`:'')};
+  // --- the root note sounds while you touch the slider, following it ---
+  let pv=null;
+  const rootHz=v=>440*Math.pow(2,(57+(v-9)-69)/12); // the root, an octave above the low drone note
+  function pvOn(){if(!ac||!master)return;if(ac.state!=='running')ac.resume();
+    if(pv){pv.g.gain.cancelScheduledValues(ac.currentTime);pv.g.gain.setTargetAtTime(.09,ac.currentTime,.03);return}
+    const g=ac.createGain();g.gain.value=0;g.connect(master);
+    const os=[[1,1],[2,.35],[3,.12]].map(([m,a])=>{const o=ac.createOscillator(),og=ac.createGain();o.type='sine';og.gain.value=a;o.connect(og);og.connect(g);o.start();return {o,m}});
+    pv={g,os};pvSet(r);g.gain.setTargetAtTime(.09,ac.currentTime,.03)}
+  function pvSet(v){if(!pv)return;const f=rootHz(v);pv.os.forEach(({o,m})=>o.frequency.setTargetAtTime(f*m,ac.currentTime,.015))}
+  function pvOff(){if(!pv)return;const p=pv;pv=null;const n=ac.currentTime;p.g.gain.setTargetAtTime(0,n,.25);setTimeout(()=>{p.os.forEach(({o})=>{try{o.stop()}catch(_){}});try{p.g.disconnect()}catch(_){}},1800)}
+  // --- the slider: a tap goes to the nearest note; dragging gives any pitch, clicking onto the scale's usual
+  // roots (none for Ambassel) when within a tenth of a semitone ---
+  let down=null;
+  sl.addEventListener('pointerdown',e=>{down={x:e.clientX,moved:false};pvOn()});
+  sl.addEventListener('pointermove',e=>{if(down&&Math.abs(e.clientX-down.x)>6)down.moved=true});
+  const release=()=>{if(!down)return;if(!down.moved){r=Math.min(14,Math.max(3,Math.round(+sl.value)));show();pvSet(r)}down=null;setTimeout(pvOff,350)};
+  sl.addEventListener('pointerup',release);sl.addEventListener('pointercancel',release);
+  sl.addEventListener('input',()=>{let v=+sl.value;for(const s of SCALES[si][2]){const t=rOf(s);if(Math.abs(v-t)<.1)v=t}r=v;show();pvSet(r)});
+  const show=()=>{const snaps=SCALES[si][2];
+    k.querySelectorAll('[data-t]').forEach(t=>{const n=+t.dataset.t;t.classList.toggle('snap',snaps.includes(n));t.classList.toggle('on',r===rOf(n))});
+    sl.value=r;rv.textContent=nameOf(r);
+    k.querySelectorAll('[data-s]').forEach(b=>b.classList.toggle('on',+b.dataset.s===si));
+    const nm=SCALES[si][0];k.querySelector('.sel').textContent=nameOf(r)+' '+(si<4?nm.toLowerCase():nm)};
+  // --- listening: hears a song through the microphone for about 10 seconds, on the phone only (nothing is
+  // recorded or sent), and picks the scale and root that fit it best, tuned to the song ---
+  let listening=false;
+  async function listen(){
+    if(listening)return;listening=true;heard.textContent='';
+    const x=await hearKey(10,left=>lb.textContent=`Listening\u2026 ${Math.ceil(left)}`);
+    lb.textContent='Listen again';listening=false;
+    if(x.error){heard.textContent=x.error;return}
+    // always the single best match
+    si=x.s;r=heardR(x);show();
+    heard.textContent='Heard: '+keyName(r,si)+(Math.abs(x.tune)>=.05?` (the song is tuned ${Math.round(Math.abs(x.tune)*100)} cents ${x.tune>0?'above':'below'} standard pitch)`:'');
+  }
+  k.addEventListener('click',e=>{
+    if(e.target.closest('.back')){if(listening)return;pvOff();k.remove();showMenu();return}
+    const b=e.target.closest('button');
+    if(b){if(b.dataset.s!==undefined){si=+b.dataset.s;r=rOf(SCALES[si][3])} // each scale starts on its usual root
+      show();return}
+    if(listening)return;
+    if(e.target.closest('.mid')){pvOff();applyKey(r,si);k.style.opacity=0;k.style.pointerEvents='none';setTimeout(()=>k.remove(),700);choosing=false}
+  });
+  show();
+}
+window.__dance={get level(){return master?master.gain.value:null},get choosing(){return choosing},get key(){return keyRoot.toFixed(2)+' '+SCALES[keyScale][0]},get tones(){return TONES.map(Math.round)},get brassF(){return BRASS.map(b=>Math.round(b[1]))},get placeF(){return PLACE_F.map(p=>Math.round(p[0]))},get circF(){return {xz:CIRCLE_SETS.xz.map(p=>Math.round(p[0])),yz:CIRCLE_SETS.yz.map(p=>Math.round(p[0]))}},get rootF(){return LEVELS.map(l=>l.root.map(p=>Math.round(p[0])))},get circling(){return circling},get thumbNote(){const t=touches.get(VID);return t&&t.voice?Math.round(t.voice.root?110:t.voice.f):null},get place(){return PLACES[place]},get ghostGains(){return ghosts.map(g=>+(g.fixedGain||0).toFixed(3))},get noteGain(){return noteGain},get ghosts(){return ghosts.length},get ghostNotes(){return ghosts.map(g=>g.voice&&g.voice.f)},get brass(){return Math.max(...brassW)},get faceDn(){return faceDn},get spd(){return spd},get bells(){return live.size},get burst(){return !!burst},get thumb(){return thumb},get drone(){return drone?drone.g.gain.value:0},touches,get px(){return px},get py(){return py}};
 }
 
 }

@@ -1033,7 +1033,7 @@ function next(){
   ASK.classList.remove('on');
   if(s.offer){YES.textContent=s.yes;setTimeout(()=>{if(steps[i]===s&&phase==='show')ASK.classList.add('on')},450)}
   if(s.tap)setTimeout(()=>{RING.style.left=(s.tap[0]*100)+'%';RING.style.top=(s.tap[1]*100)+'%';RING.classList.add('on')},450);
-  phase='show';demoStart=performance.now();
+  phase='show';demoStart=performance.now();demoCy=demoY=Math.abs(lastTouchY/innerHeight-.56)<.2?(lastTouchY>.56*innerHeight?.38:.76):.56;
   if(s.end){setTimeout(()=>{G.classList.remove('on');phase='over'},4500)}
 }
 function complete(){
@@ -1100,12 +1100,20 @@ const DEMOS={
   V:t=>{const u=cyc(t,2),v=Math.min(1,u/.75);const x=.32+.36*v,y=v<.5?.42+.3*(v/.5):.72-.3*((v-.5)/.5);return [[x,y,u<.75?1:Math.max(0,1-(u-.75)*6)]]},
   A:t=>{const u=cyc(t,2),v=Math.min(1,u/.75);const x=.32+.36*v,y=v<.5?.72-.3*(v/.5):.42+.3*((v-.5)/.5);return [[x,y,u<.75?1:Math.max(0,1-(u-.75)*6)]]}
 };
+let wasTouching=false,lastTouchY=0,demoCy=.56,demoY=.56;
+for(const ev of ['pointerdown','pointermove'])addEventListener(ev,e=>{lastTouchY=e.clientY},true);
 function demoFrame(now){
   requestAnimationFrame(demoFrame);
   const s=steps[i],fn=s&&phase==='show'&&s.demo?DEMOS[s.demo]:null;
-  DC.style.opacity=fn?(M.touches.size?.18:1):0;
-  const W=innerWidth,H=innerHeight;dx.clearRect(0,0,W,H);if(!fn){trail.length=0;return}
-  const t=(now-demoStart)/1000,pts=fn(t);
+  const touching=M.touches.size>0;
+  DC.style.opacity=fn?(touching?0:1):0;
+  const W=innerWidth,H=innerHeight;dx.clearRect(0,0,W,H);if(!fn){trail.length=0;wasTouching=false;return}
+  // each time the demonstration comes back after the player has tried it, it moves to the other half of the
+  // screen from where they were drawing (above or below), so it never sits under their finger
+  if(touching){wasTouching=true;return}
+  if(wasTouching){wasTouching=false;demoCy=lastTouchY>.56*H?.38:.76;demoStart=now;trail.length=0}
+  demoY+=(demoCy-demoY)*.15;
+  const t=(now-demoStart)/1000,pts=fn(t).map(([x,y,v])=>[.5+(x-.5)*.92,demoY+(y-.56)*.8,v]);
   trail.push({t:now,pts});while(trail.length&&now-trail[0].t>900)trail.shift();
   dx.globalCompositeOperation='lighter';
   for(const fr of trail){const age=(now-fr.t)/900;

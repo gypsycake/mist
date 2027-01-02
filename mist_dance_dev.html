@@ -977,7 +977,7 @@ st.addEventListener('click',()=>{
   if(started)return;started=true;
   initAudio();unlockAudio();startTilt();goFull();
   st.style.opacity=0;st.style.pointerEvents='none';setTimeout(()=>st.remove(),900);
-  showKeys();
+  showMenu();
   const go=()=>{addEventListener('devicemotion',onMotion);setTimeout(()=>{if(!motionEvents)dmsg.textContent='This phone isn\u2019t sending movement readings, so only tilt will work.'},2500)};
   const D=window.DeviceMotionEvent;
   if(!D){dmsg.textContent='This browser has no movement sensor access.';return}
@@ -1398,7 +1398,8 @@ function applyKey(r,si){
 const ORIG={root:LEVELS.map(l=>l.root.map(p=>p[0])),spread:LEVELS.map(l=>l.rootSpread.map(p=>p[0])),brass:BRASS.map(b=>b[1]),
   place:PLACE_F.map(p=>p[0]),tones:TONES.slice(),circ:{xz:CIRCLE_SETS.xz.map(p=>p[0]),yz:CIRCLE_SETS.yz.map(p=>p[0])}};
 const kcss=document.createElement('style');
-kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;display:flex;flex-direction:column;justify-content:space-between;padding:calc(18px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
+kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;display:flex;flex-direction:column;justify-content:space-between;padding:calc(52px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
+#keys .back{position:absolute;z-index:2;left:calc(8px + env(safe-area-inset-left));top:calc(8px + env(safe-area-inset-top));min-height:40px;padding:0 12px;border:0;background:none;opacity:.7;font-size:16px}
 #keys h3{margin:0 0 8px;font-weight:300;font-size:14px;opacity:.6;text-align:center}
 #keys .modes{display:grid;grid-template-columns:1fr 1fr;gap:7px}
 #keys button{font:inherit;color:inherit;background:rgba(214,226,255,.05);border:1px solid rgba(214,226,255,.25);border-radius:9px;min-height:46px;padding:4px;cursor:pointer}
@@ -1424,13 +1425,37 @@ kcss.textContent=`#keys{position:fixed;inset:0;z-index:21;background:#000;displa
 #keys .mid b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.4)}
 #keys .mid span{opacity:.65}`;
 document.head.appendChild(kcss);
+// ===== the menu after the calibration tap: play straight away, listen for the key, or choose it ==========
+const mcss=document.createElement('style');
+mcss.textContent=`#menu{position:fixed;inset:0;z-index:21;background:#000;display:grid;grid-template-rows:1fr 1fr 1fr;color:#dfe6f7;font:300 16px/1.3 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;transition:opacity .6s}
+#menu button{font:inherit;color:inherit;background:none;border:0;border-top:1px solid rgba(214,226,255,.12);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 24px;cursor:pointer;text-align:center}
+#menu button:first-child{border-top:0}
+#menu button:active{background:rgba(214,226,255,.06)}
+#menu b{font-weight:200;font-size:clamp(28px,8vw,40px);text-shadow:0 0 22px rgba(200,215,255,.35)}
+#menu span{font-size:15px;opacity:.6}`;
+document.head.appendChild(mcss);
+function showMenu(){
+  choosing=true;
+  const m=document.createElement('div');m.id='menu';
+  m.innerHTML=`<button data-m="play" type="button"><b>Play</b></button>
+<button data-m="listen" type="button"><b>Listen for key</b><span>(if you have music playing)</span></button>
+<button data-m="keys" type="button"><b>Choose key</b></button>`;
+  document.body.appendChild(m);
+  const close=()=>{m.style.opacity=0;m.style.pointerEvents='none';setTimeout(()=>m.remove(),650)};
+  m.addEventListener('click',e=>{
+    const b=e.target.closest('[data-m]');if(!b)return;
+    if(b.dataset.m==='play'){applyKey(9,0);close();choosing=false}                 // the default key, A major pentatonic
+    else if(b.dataset.m==='listen'){close();listenMidPlay([innerWidth/2,innerHeight/2])} // as drawing an L does in the game
+    else{m.remove();showKeys()}
+  });
+}
 function showKeys(){
   // a note (0 = C ... 11 = B) as a slider position: 9 + its semitones from A, kept within -6 to +5, so the
   // slider runs from D# (lowest) to D (highest) with no jump in pitch
   const rOf=rOfN;
   choosing=true;let r=keyRoot,si=keyScale;
   const k=document.createElement('div');k.id='keys';
-  k.innerHTML=`<div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>
+  k.innerHTML=`<button class="back" type="button" aria-label="Back">\u2039 Back</button><div><h3>Scale</h3><div class="modes">${SCALES.map((s,i)=>`<button data-s="${i}">${s[0]}</button>`).join('')}</div></div>
 <div class="mid"><b>Tap here to start</b><span class="sel"></span><button class="listen" type="button">Listen to a song</button><div class="heard"></div></div>
 <div><h3>Root note</h3><div class="rootval"></div>
 <div class="track"><div class="dashes">${NOTE_NAMES_K.map((n,i)=>`<i style="left:${(rOf(i)-2.5)/12*100}%"></i>`).join('')}</div><input type="range" min="2.5" max="14.5" step="0.005" aria-label="Root note, lowest on the left: tap for the nearest note, drag for any pitch"><div class="ticks">${NOTE_NAMES_K.map((n,i)=>`<span data-t="${i}" style="left:${(rOf(i)-2.5)/12*100}%">${n}</span>`).join('')}</div></div></div>`;
@@ -1474,6 +1499,7 @@ function showKeys(){
     heard.textContent='Heard: '+keyName(r,si)+(Math.abs(x.tune)>=.05?` (the song is tuned ${Math.round(Math.abs(x.tune)*100)} cents ${x.tune>0?'above':'below'} standard pitch)`:'');
   }
   k.addEventListener('click',e=>{
+    if(e.target.closest('.back')){if(listening)return;pvOff();k.remove();showMenu();return}
     if(e.target.closest('.listen')){e.stopPropagation();listen();return}
     if(e.target.closest('.heard'))return;
     const b=e.target.closest('button');
